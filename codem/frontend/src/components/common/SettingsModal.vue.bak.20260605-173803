@@ -1,0 +1,396 @@
+<template>
+  <Teleport to="body">
+    <transition name="settings-modal">
+      <div v-if="show" class="fixed inset-0 z-50 overflow-y-auto" @click.self="$emit('close')">
+        <!-- Backdrop -->
+        <div class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm" @click="$emit('close')" />
+
+        <!-- Modal container -->
+        <div class="flex min-h-full items-center justify-center p-4">
+          <div class="relative bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-3xl my-6 overflow-hidden border border-slate-200 dark:border-slate-700">
+
+            <!-- Header -->
+            <div class="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-700">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-md">
+                  <Settings class="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Settings</h2>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400">Manage your account and preferences</p>
+                </div>
+              </div>
+              <button @click="$emit('close')"
+                class="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
+                <X class="w-4 h-4" />
+              </button>
+            </div>
+
+            <!-- Body: sidebar tabs + content -->
+            <div class="flex flex-col md:flex-row min-h-[480px] max-h-[70vh]">
+
+              <!-- Tab nav (left) -->
+              <nav class="md:w-56 md:flex-shrink-0 border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-3 flex md:flex-col gap-1 overflow-x-auto md:overflow-x-visible">
+                <button v-for="tab in tabs" :key="tab.id"
+                  @click="activeTab = tab.id"
+                  :class="['flex-shrink-0 md:flex-shrink inline-flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
+                    activeTab === tab.id
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/60']">
+                  <component :is="tab.icon" class="w-4 h-4 flex-shrink-0" />
+                  {{ tab.label }}
+                </button>
+              </nav>
+
+              <!-- Tab content (right) -->
+              <div class="flex-1 overflow-y-auto p-6">
+
+                <!-- ─────────── PROFILE ─────────── -->
+                <div v-if="activeTab === 'profile'" class="space-y-5">
+                  <div>
+                    <h3 class="text-sm font-bold text-slate-900 dark:text-slate-100">Profile Information</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Your account details (read-only)</p>
+                  </div>
+
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5 uppercase tracking-wider">Name</label>
+                      <input :value="authStore.user?.full_name || authStore.user?.first_name || '—'" readonly
+                        class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-200" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5 uppercase tracking-wider">Email</label>
+                      <input :value="authStore.user?.email || '—'" readonly
+                        class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-800 text-sm font-mono text-slate-700 dark:text-slate-200" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5 uppercase tracking-wider">Role</label>
+                      <input :value="authStore.role || '—'" readonly
+                        class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-200" />
+                    </div>
+                    <div v-if="authStore.doctorId">
+                      <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5 uppercase tracking-wider">Doctor ID</label>
+                      <input :value="authStore.doctorId" readonly
+                        class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-800 text-sm font-mono text-slate-700 dark:text-slate-200" />
+                    </div>
+                  </div>
+
+                  <div class="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 rounded-lg flex items-start gap-2">
+                    <Info class="w-4 h-4 text-blue-600 dark:text-blue-300 flex-shrink-0 mt-0.5" />
+                    <p class="text-[11px] text-blue-800 dark:text-blue-200">
+                      To change your name or email, please contact your administrator.
+                    </p>
+                  </div>
+                </div>
+
+                <!-- ─────────── SECURITY ─────────── -->
+                <div v-else-if="activeTab === 'security'" class="space-y-5">
+                  <div>
+                    <h3 class="text-sm font-bold text-slate-900 dark:text-slate-100">Change Password</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Update your account password</p>
+                  </div>
+
+                  <form @submit.prevent="handleChangePassword" class="space-y-4">
+                    <!-- Current password -->
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5 uppercase tracking-wider">Current Password</label>
+                      <div class="relative">
+                        <input v-model="form.current" :type="show.current ? 'text' : 'password'" required autocomplete="current-password"
+                          class="w-full px-3 py-2 pr-10 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                        <button type="button" @click="show.current = !show.current"
+                          class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200">
+                          <component :is="show.current ? EyeOff : Eye" class="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- New password -->
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5 uppercase tracking-wider">New Password</label>
+                      <div class="relative">
+                        <input v-model="form.next" :type="show.next ? 'text' : 'password'" required minlength="6" autocomplete="new-password"
+                          class="w-full px-3 py-2 pr-10 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                        <button type="button" @click="show.next = !show.next"
+                          class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200">
+                          <component :is="show.next ? EyeOff : Eye" class="w-4 h-4" />
+                        </button>
+                      </div>
+                      <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">At least 6 characters. Must differ from current.</p>
+                    </div>
+
+                    <!-- Confirm password -->
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5 uppercase tracking-wider">Confirm New Password</label>
+                      <input v-model="form.confirm" type="password" required minlength="6" autocomplete="new-password"
+                        class="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                      <p v-if="form.confirm && form.next && form.confirm !== form.next"
+                        class="mt-1 text-[11px] text-red-600 dark:text-red-400 font-semibold inline-flex items-center gap-1">
+                        <AlertTriangle class="w-3 h-3" /> Passwords do not match
+                      </p>
+                    </div>
+
+                    <!-- Inline messages -->
+                    <div v-if="error" class="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 rounded-lg flex items-start gap-2">
+                      <XCircle class="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+                      <p class="text-sm text-red-700 dark:text-red-300">{{ error }}</p>
+                    </div>
+                    <div v-if="success" class="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 rounded-lg flex items-start gap-2">
+                      <CheckCircle2 class="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
+                      <p class="text-sm text-emerald-700 dark:text-emerald-300">{{ success }}</p>
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-2">
+                      <button type="button" @click="resetForm"
+                        class="px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800">
+                        Reset
+                      </button>
+                      <button type="submit" :disabled="loading || !canSubmit"
+                        class="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <Lock class="w-3.5 h-3.5" />
+                        {{ loading ? 'Updating...' : 'Update Password' }}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <!-- ─────────── APPEARANCE ─────────── -->
+                <div v-else-if="activeTab === 'appearance'" class="space-y-5">
+                  <div>
+                    <h3 class="text-sm font-bold text-slate-900 dark:text-slate-100">Appearance</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Choose how the app looks</p>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <!-- Light -->
+                    <button @click="themeStore.setTheme('light')"
+                      :class="['relative p-4 rounded-xl border-2 transition-all text-left',
+                        themeStore.isLight
+                          ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40'
+                          : 'border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500']">
+                      <div class="aspect-video bg-white rounded-md border border-slate-300 mb-3 p-1.5 flex flex-col gap-1 shadow-sm">
+                        <div class="h-1 bg-slate-300 rounded w-1/2"></div>
+                        <div class="h-1 bg-slate-200 rounded w-3/4"></div>
+                        <div class="flex gap-1 mt-auto">
+                          <div class="h-2 w-2 bg-blue-400 rounded"></div>
+                          <div class="h-2 w-2 bg-emerald-400 rounded"></div>
+                          <div class="h-2 w-2 bg-amber-400 rounded"></div>
+                        </div>
+                      </div>
+                      <div class="flex items-center justify-center gap-1.5">
+                        <Sun class="w-4 h-4 text-amber-500" />
+                        <span :class="['text-xs font-semibold', themeStore.isLight ? 'text-blue-700 dark:text-blue-300' : 'text-slate-700 dark:text-slate-200']">
+                          Light
+                        </span>
+                      </div>
+                      <div v-if="themeStore.isLight" class="absolute top-2 right-2 w-5 h-5 bg-blue-600 rounded-full flex items-center justify-center">
+                        <Check class="w-3 h-3 text-white" />
+                      </div>
+                    </button>
+
+                    <!-- Dark -->
+                    <button @click="themeStore.setTheme('dark')"
+                      :class="['relative p-4 rounded-xl border-2 transition-all text-left',
+                        themeStore.isDark
+                          ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40'
+                          : 'border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500']">
+                      <div class="aspect-video bg-slate-900 rounded-md border border-slate-700 mb-3 p-1.5 flex flex-col gap-1 shadow-sm">
+                        <div class="h-1 bg-slate-600 rounded w-1/2"></div>
+                        <div class="h-1 bg-slate-700 rounded w-3/4"></div>
+                        <div class="flex gap-1 mt-auto">
+                          <div class="h-2 w-2 bg-blue-500 rounded"></div>
+                          <div class="h-2 w-2 bg-emerald-500 rounded"></div>
+                          <div class="h-2 w-2 bg-amber-500 rounded"></div>
+                        </div>
+                      </div>
+                      <div class="flex items-center justify-center gap-1.5">
+                        <Moon class="w-4 h-4 text-indigo-400" />
+                        <span :class="['text-xs font-semibold', themeStore.isDark ? 'text-blue-700 dark:text-blue-300' : 'text-slate-700 dark:text-slate-200']">
+                          Dark
+                        </span>
+                      </div>
+                      <div v-if="themeStore.isDark" class="absolute top-2 right-2 w-5 h-5 bg-blue-600 rounded-full flex items-center justify-center">
+                        <Check class="w-3 h-3 text-white" />
+                      </div>
+                    </button>
+                  </div>
+
+                  <!-- Quick toggle row -->
+                  <div class="pt-3 border-t border-slate-200 dark:border-slate-700">
+                    <button @click="themeStore.toggleTheme()"
+                      class="w-full flex items-center justify-between p-3 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors border border-slate-200 dark:border-slate-700">
+                      <div class="flex items-center gap-3">
+                        <component :is="themeStore.isDark ? Moon : Sun" class="w-5 h-5 text-slate-700 dark:text-slate-200" />
+                        <div class="text-left">
+                          <p class="text-xs font-bold text-slate-800 dark:text-slate-100">Current Theme</p>
+                          <p class="text-[10px] text-slate-500 dark:text-slate-400">{{ themeStore.isDark ? 'Dark Mode' : 'Light Mode' }}</p>
+                        </div>
+                      </div>
+                      <div :class="['relative w-10 h-5 rounded-full transition-colors',
+                        themeStore.isDark ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-600']">
+                        <div :class="['absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-all duration-300',
+                          themeStore.isDark ? 'left-5' : 'left-0.5']"></div>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- ─────────── ABOUT ─────────── -->
+                <div v-else-if="activeTab === 'about'" class="space-y-5">
+                  <div>
+                    <h3 class="text-sm font-bold text-slate-900 dark:text-slate-100">About</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Application details</p>
+                  </div>
+
+                  <div class="p-5 bg-gradient-to-br from-slate-50 to-blue-50 dark:from-slate-800/60 dark:to-blue-950/30 border border-slate-200 dark:border-slate-700 rounded-xl">
+                    <div class="flex items-center gap-3 mb-4">
+                      <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold shadow-md">
+                        H
+                      </div>
+                      <div>
+                        <h4 class="text-base font-bold text-slate-900 dark:text-slate-100">A2B Hospital MS</h4>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Hospital Management System</p>
+                      </div>
+                    </div>
+                    <dl class="grid grid-cols-2 gap-3 text-sm pt-3 border-t border-slate-200 dark:border-slate-700">
+                      <div>
+                        <dt class="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">Version</dt>
+                        <dd class="text-slate-900 dark:text-slate-100 font-mono font-semibold mt-0.5">v1.0.0</dd>
+                      </div>
+                      <div>
+                        <dt class="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">Status</dt>
+                        <dd class="mt-0.5">
+                          <span class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 rounded-full border border-emerald-200 dark:border-emerald-900/50">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
+                          </span>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">License</dt>
+                        <dd class="text-slate-900 dark:text-slate-100 font-semibold mt-0.5">MIT</dd>
+                      </div>
+                      <div>
+                        <dt class="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">Built with</dt>
+                        <dd class="text-slate-900 dark:text-slate-100 font-semibold mt-0.5">Frappe · Vue 3</dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  <p class="text-[11px] text-slate-400 dark:text-slate-500 text-center">
+                    © {{ new Date().getFullYear() }} A2B Hospital. All rights reserved.
+                  </p>
+                </div>
+
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </transition>
+  </Teleport>
+</template>
+
+<script setup>
+import { ref, computed, watch } from 'vue'
+import { useToast } from 'vue-toastification'
+import { useAuthStore } from '@/stores/auth'
+import { useThemeStore } from '@/stores/theme'
+import { authAPI } from '@/services/api'
+import {
+  Settings, X, User, Lock, Palette, Info,
+  Sun, Moon, Check, Eye, EyeOff,
+  AlertTriangle, XCircle, CheckCircle2,
+} from 'lucide-vue-next'
+
+const props = defineProps({
+  show: Boolean,
+  initialTab: { type: String, default: 'profile' },
+})
+const emit = defineEmits(['close'])
+
+const toast = useToast()
+const authStore = useAuthStore()
+const themeStore = useThemeStore()
+
+const tabs = [
+  { id: 'profile',    label: 'Profile',    icon: User },
+  { id: 'security',   label: 'Security',   icon: Lock },
+  { id: 'appearance', label: 'Appearance', icon: Palette },
+  { id: 'about',      label: 'About',      icon: Info },
+]
+const activeTab = ref(props.initialTab)
+
+// Re-sync activeTab whenever the modal is freshly opened
+watch(() => props.show, (open) => {
+  if (open) {
+    activeTab.value = props.initialTab || 'profile'
+    resetForm()
+  }
+})
+
+// ── Password change form ──
+const loading = ref(false)
+const error = ref('')
+const success = ref('')
+const form = ref({ current: '', next: '', confirm: '' })
+const show = ref({ current: false, next: false })
+
+const canSubmit = computed(() => {
+  return (
+    form.value.current &&
+    form.value.next &&
+    form.value.confirm &&
+    form.value.next === form.value.confirm &&
+    form.value.next !== form.value.current &&
+    form.value.next.length >= 6
+  )
+})
+
+const resetForm = () => {
+  form.value = { current: '', next: '', confirm: '' }
+  show.value = { current: false, next: false }
+  error.value = ''
+  success.value = ''
+}
+
+const handleChangePassword = async () => {
+  error.value = ''
+  success.value = ''
+
+  if (form.value.next !== form.value.confirm) {
+    error.value = 'New password and confirmation do not match.'; return
+  }
+  if (form.value.next === form.value.current) {
+    error.value = 'New password must be different from current password.'; return
+  }
+  if (form.value.next.length < 6) {
+    error.value = 'New password must be at least 6 characters.'; return
+  }
+
+  loading.value = true
+  try {
+    const res = await authAPI.changePassword(form.value.current, form.value.next)
+    if (res?.success) {
+      success.value = res.message || 'Password updated successfully.'
+      toast.success('Password updated successfully')
+      form.value = { current: '', next: '', confirm: '' }
+    } else {
+      error.value = res?.error || 'Failed to update password.'
+    }
+  } catch (e) {
+    error.value = e?.message || 'Network error. Please try again.'
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
+<style scoped>
+.settings-modal-enter-active,
+.settings-modal-leave-active {
+  transition: opacity 0.2s ease;
+}
+.settings-modal-enter-from,
+.settings-modal-leave-to {
+  opacity: 0;
+}
+</style>

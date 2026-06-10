@@ -1,0 +1,2327 @@
+{
+  "catalog": "wren",
+  "schema": "public",
+  "models": [
+    {
+      "name": "appointments",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabAppointment"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "naming_series",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "doctor",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "department",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "appointment_date",
+          "type": "DATE",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "appointment_time",
+          "type": "TIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "encounter",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "notes",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Scheduled patient appointments with doctors and departments."
+      }
+    },
+    {
+      "name": "billings",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabBilling"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "naming_series",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "encounter",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "billing_date",
+          "type": "DATE",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "appointment",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "consultation_fee",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "medicine_charges",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "lab_charges",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "other_charges",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "discount",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "total_amount",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "amount_paid",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "pending_amount",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "payment_status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "notes",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Billing records with charge breakdowns and payment balances."
+      }
+    },
+    {
+      "name": "departments",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabDepartment"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "department_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "description",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Hospital departments such as cardiology or orthopedics."
+      }
+    },
+    {
+      "name": "doctors",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabDoctor"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "naming_series",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "doctor_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "specialization",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "department",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "phone",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "email",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "consultation_fee",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "qualification",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "experience_years",
+          "type": "INT(11)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Doctors, their specialization, status, consultation fee, and department."
+      }
+    },
+    {
+      "name": "encounters",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabEncounter"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "naming_series",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "doctor",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "doctor_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "encounter_date",
+          "type": "DATE",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "appointment",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "chief_complaint",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "diagnosis",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "prescription",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "billing",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "notes",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Clinical encounters that link a patient visit to diagnosis, billing, and prescription outcomes."
+      }
+    },
+    {
+      "name": "lab_test_master",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabLab Test Master"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "test_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "standard_charges",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "description",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Lab test catalog with standard charges and status."
+      }
+    },
+    {
+      "name": "lab_tests",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabLab Test"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "naming_series",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "doctor",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "test_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "test_date",
+          "type": "DATE",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "encounter",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "charges",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "amount_paid",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "payment_status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "billed",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "result",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "notes",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Ordered lab tests, charges, payment status, and results."
+      }
+    },
+    {
+      "name": "medicine_master",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabMedicine Master"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "medicine_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "medicine_type",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "unit_price",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "stock_quantity",
+          "type": "INT(11)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "reorder_level",
+          "type": "INT(11)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "manufacturer",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Medicine catalog with pricing, stock, and manufacturer details."
+      }
+    },
+    {
+      "name": "patients",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabPatient"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "naming_series",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "age",
+          "type": "INT(11)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "gender",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "phone",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "email",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "blood_group",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "address",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "emergency_contact",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "emergency_phone",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Registered patients and their core demographic and emergency-contact details."
+      }
+    },
+    {
+      "name": "payment_history",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabPayment History"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "payment_date",
+          "type": "DATE",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "amount",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "mode",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "remarks",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "parent",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "parentfield",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "parenttype",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Child payment records captured against a billing document."
+      }
+    },
+    {
+      "name": "prescription_items",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabPrescription Item"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "medicine",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "dosage",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "frequency",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "duration_days",
+          "type": "INT(11)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "timing",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "quantity",
+          "type": "INT(11)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "unit_price",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "amount",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "parent",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "parentfield",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "parenttype",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Line items within a prescription, including medicine and dosage details."
+      }
+    },
+    {
+      "name": "prescriptions",
+      "tableReference": {
+        "catalog": "",
+        "schema": "_c771564eb43df39d",
+        "table": "tabPrescription"
+      },
+      "columns": [
+        {
+          "name": "name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": true,
+          "properties": {}
+        },
+        {
+          "name": "creation",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified",
+          "type": "DATETIME(6)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "modified_by",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "owner",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "docstatus",
+          "type": "INT(1)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "idx",
+          "type": "INT(8)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_user_tags",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_comments",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_assign",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "_liked_by",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "naming_series",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "patient_name",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "doctor",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "prescription_date",
+          "type": "DATE",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "encounter",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "total_amount",
+          "type": "DECIMAL(21, 9)",
+          "isCalculated": false,
+          "notNull": true,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "notes",
+          "type": "TEXT",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        },
+        {
+          "name": "payment_status",
+          "type": "VARCHAR(140)",
+          "isCalculated": false,
+          "notNull": false,
+          "isPrimaryKey": false,
+          "properties": {}
+        }
+      ],
+      "primaryKey": "name",
+      "cached": false,
+      "properties": {
+        "description": "Prescription headers issued during encounters."
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "name": "doctors_departments",
+      "models": [
+        "doctors",
+        "departments"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "doctors.department = departments.name"
+    },
+    {
+      "name": "appointments_patients",
+      "models": [
+        "appointments",
+        "patients"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "appointments.patient = patients.name"
+    },
+    {
+      "name": "appointments_doctors",
+      "models": [
+        "appointments",
+        "doctors"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "appointments.doctor = doctors.name"
+    },
+    {
+      "name": "appointments_departments",
+      "models": [
+        "appointments",
+        "departments"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "appointments.department = departments.name"
+    },
+    {
+      "name": "appointments_encounters",
+      "models": [
+        "appointments",
+        "encounters"
+      ],
+      "joinType": "ONE_TO_ONE",
+      "condition": "appointments.encounter = encounters.name"
+    },
+    {
+      "name": "encounters_patients",
+      "models": [
+        "encounters",
+        "patients"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "encounters.patient = patients.name"
+    },
+    {
+      "name": "encounters_doctors",
+      "models": [
+        "encounters",
+        "doctors"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "encounters.doctor = doctors.name"
+    },
+    {
+      "name": "encounters_appointments",
+      "models": [
+        "encounters",
+        "appointments"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "encounters.appointment = appointments.name"
+    },
+    {
+      "name": "encounters_prescriptions",
+      "models": [
+        "encounters",
+        "prescriptions"
+      ],
+      "joinType": "ONE_TO_ONE",
+      "condition": "encounters.prescription = prescriptions.name"
+    },
+    {
+      "name": "encounters_billings",
+      "models": [
+        "encounters",
+        "billings"
+      ],
+      "joinType": "ONE_TO_ONE",
+      "condition": "encounters.billing = billings.name"
+    },
+    {
+      "name": "billings_patients",
+      "models": [
+        "billings",
+        "patients"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "billings.patient = patients.name"
+    },
+    {
+      "name": "billings_encounters",
+      "models": [
+        "billings",
+        "encounters"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "billings.encounter = encounters.name"
+    },
+    {
+      "name": "billings_appointments",
+      "models": [
+        "billings",
+        "appointments"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "billings.appointment = appointments.name"
+    },
+    {
+      "name": "payment_history_billings",
+      "models": [
+        "payment_history",
+        "billings"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "payment_history.parent = billings.name"
+    },
+    {
+      "name": "prescriptions_patients",
+      "models": [
+        "prescriptions",
+        "patients"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "prescriptions.patient = patients.name"
+    },
+    {
+      "name": "prescriptions_doctors",
+      "models": [
+        "prescriptions",
+        "doctors"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "prescriptions.doctor = doctors.name"
+    },
+    {
+      "name": "prescriptions_encounters",
+      "models": [
+        "prescriptions",
+        "encounters"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "prescriptions.encounter = encounters.name"
+    },
+    {
+      "name": "prescription_items_prescriptions",
+      "models": [
+        "prescription_items",
+        "prescriptions"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "prescription_items.parent = prescriptions.name"
+    },
+    {
+      "name": "prescription_items_medicines",
+      "models": [
+        "prescription_items",
+        "medicine_master"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "prescription_items.medicine = medicine_master.name"
+    },
+    {
+      "name": "lab_tests_patients",
+      "models": [
+        "lab_tests",
+        "patients"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "lab_tests.patient = patients.name"
+    },
+    {
+      "name": "lab_tests_doctors",
+      "models": [
+        "lab_tests",
+        "doctors"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "lab_tests.doctor = doctors.name"
+    },
+    {
+      "name": "lab_tests_encounters",
+      "models": [
+        "lab_tests",
+        "encounters"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "lab_tests.encounter = encounters.name"
+    },
+    {
+      "name": "lab_tests_catalog",
+      "models": [
+        "lab_tests",
+        "lab_test_master"
+      ],
+      "joinType": "MANY_TO_ONE",
+      "condition": "lab_tests.test_name = lab_test_master.name"
+    }
+  ],
+  "views": [],
+  "cubes": [],
+  "dataSource": "mysql",
+  "layoutVersion": 2
+}

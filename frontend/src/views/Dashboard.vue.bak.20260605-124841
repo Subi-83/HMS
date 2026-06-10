@@ -1,0 +1,669 @@
+<template>
+  <div class="space-y-6 dash-root">
+
+    <!-- ════════════════════════════════════════════════════════════
+         HERO STRIP — Welcome + Date/Time + Status + Refresh
+    ════════════════════════════════════════════════════════════ -->
+    <section class="dash-hero relative overflow-hidden rounded-2xl">
+      <div class="absolute inset-0 bg-gradient-to-br from-slate-900 via-blue-900 to-indigo-900"></div>
+      <div class="absolute -top-24 -right-24 w-72 h-72 bg-blue-500/20 rounded-full blur-3xl"></div>
+      <div class="absolute -bottom-32 -left-16 w-80 h-80 bg-indigo-500/20 rounded-full blur-3xl"></div>
+
+      <div class="relative flex flex-col md:flex-row md:items-center justify-between gap-5 p-6 md:p-7">
+        <div class="text-white">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-xl bg-white/15 backdrop-blur border border-white/20 flex items-center justify-center text-xl">
+              👋
+            </div>
+            <div>
+              <h1 class="text-[22px] md:text-2xl font-bold tracking-tight leading-tight">
+                Welcome back, {{ authStore.displayName }}
+              </h1>
+              <p class="text-[12px] text-blue-100/80 mt-0.5 tabular-nums">
+                {{ currentDate }} <span class="text-blue-300">•</span> {{ currentTime }}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-4">
+          <div class="hidden md:block text-right">
+            <p class="text-[10px] text-blue-200 uppercase tracking-[0.15em] font-bold">System Status</p>
+            <p class="text-sm font-bold text-emerald-300 flex items-center gap-2 justify-end mt-0.5">
+              <span class="relative flex w-2 h-2">
+                <span class="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping"></span>
+                <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
+              </span>
+              All Systems Operational
+            </p>
+          </div>
+          <button @click="refresh" :disabled="loading"
+            class="group px-4 py-2.5 text-xs font-semibold text-slate-900 bg-white hover:bg-blue-50 rounded-xl transition-all flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-blue-900/40">
+            <svg :class="['w-4 h-4 transition-transform group-hover:rotate-180', loading && 'animate-spin']"
+                 fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            {{ loading ? 'Refreshing…' : 'Refresh' }}
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <template v-if="metrics">
+
+      <!-- ════════════════════════════════════════════════════════════
+           REVENUE TRIO
+      ════════════════════════════════════════════════════════════ -->
+      <section class="grid grid-cols-1 md:grid-cols-3 gap-4 dash-stagger">
+
+        <!-- Total Revenue (deep gradient) -->
+        <div class="dash-card relative overflow-hidden rounded-2xl p-5 text-white bg-gradient-to-br from-indigo-600 via-blue-700 to-slate-900 shadow-xl shadow-blue-900/20">
+          <div class="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full -mr-20 -mt-20 blur-2xl"></div>
+          <div class="absolute bottom-0 left-0 w-32 h-32 bg-cyan-400/10 rounded-full -ml-14 -mb-14 blur-2xl"></div>
+          <div class="relative">
+            <div class="flex items-center justify-between mb-4">
+              <p class="text-[10px] text-blue-100 uppercase tracking-[0.18em] font-bold">Total Revenue</p>
+              <div class="w-10 h-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center border border-white/20 text-lg">
+                💰
+              </div>
+            </div>
+            <p class="text-[32px] font-bold tracking-tight tabular-nums leading-none">
+              ₹{{ formatNum(metrics.revenue.total_revenue) }}
+            </p>
+            <div class="flex items-center gap-2 mt-3">
+              <span class="text-[11px] text-blue-100/80">All time earnings</span>
+              <span class="text-[10px] px-2 py-0.5 bg-emerald-400/20 text-emerald-200 rounded-full font-bold border border-emerald-300/30">
+                ● Active
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Collected -->
+        <div class="dash-card group relative overflow-hidden rounded-2xl p-5 bg-white border border-slate-200 hover:border-emerald-300 hover:shadow-xl hover:shadow-emerald-100/60 transition-all">
+          <div class="absolute top-0 right-0 w-28 h-28 bg-emerald-50 rounded-full -mr-14 -mt-14"></div>
+          <div class="relative">
+            <div class="flex items-center justify-between mb-4">
+              <p class="text-[10px] text-emerald-700 uppercase tracking-[0.18em] font-bold">Collected</p>
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-white flex items-center justify-center text-base shadow-md shadow-emerald-200 group-hover:scale-110 transition-transform">
+                ✓
+              </div>
+            </div>
+            <p class="text-[32px] font-bold text-emerald-700 tracking-tight tabular-nums leading-none">
+              ₹{{ formatNum(metrics.revenue.collected_revenue) }}
+            </p>
+            <div class="mt-4">
+              <div class="flex justify-between text-[10px] mb-1.5">
+                <span class="font-semibold text-slate-600 uppercase tracking-wider">Collection Rate</span>
+                <span class="font-bold text-emerald-700 tabular-nums">{{ collectionRate }}%</span>
+              </div>
+              <div class="h-2 bg-emerald-100 rounded-full overflow-hidden">
+                <div class="h-full bg-gradient-to-r from-emerald-400 via-emerald-500 to-green-500 transition-all duration-1000 ease-out rounded-full"
+                  :style="{ width: collectionRate + '%' }"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pending -->
+        <div class="dash-card group relative overflow-hidden rounded-2xl p-5 bg-white border border-slate-200 hover:border-amber-300 hover:shadow-xl hover:shadow-amber-100/60 transition-all">
+          <div class="absolute top-0 right-0 w-28 h-28 bg-amber-50 rounded-full -mr-14 -mt-14"></div>
+          <div class="relative">
+            <div class="flex items-center justify-between mb-4">
+              <p class="text-[10px] text-amber-700 uppercase tracking-[0.18em] font-bold">Pending</p>
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center text-base shadow-md shadow-amber-200 group-hover:scale-110 transition-transform">
+                ⏳
+              </div>
+            </div>
+            <p class="text-[32px] font-bold text-amber-700 tracking-tight tabular-nums leading-none">
+              ₹{{ formatNum(metrics.revenue.pending_revenue) }}
+            </p>
+            <p class="text-[11px] text-slate-500 mt-3">Outstanding balance to collect</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════════════════════════════════════
+           KPI QUICK STATS (4 cards)
+      ════════════════════════════════════════════════════════════ -->
+      <section class="grid grid-cols-2 md:grid-cols-4 gap-3 dash-stagger">
+        <button v-for="stat in stats" :key="stat.label"
+          @click="$router.push(stat.route)"
+          :class="['dash-kpi group relative overflow-hidden rounded-xl p-4 text-left transition-all',
+                   'bg-white border border-slate-200 hover:-translate-y-0.5 hover:shadow-lg',
+                   stat.hoverBorder]">
+          <div :class="['absolute top-0 right-0 w-20 h-20 rounded-full -mr-10 -mt-10 opacity-60 group-hover:opacity-100 transition-opacity', stat.bgSoft]"></div>
+          <div class="relative">
+            <div class="flex items-center justify-between mb-2.5">
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-[0.15em]">{{ stat.label }}</p>
+              <div :class="['w-9 h-9 rounded-lg flex items-center justify-center text-base shadow-sm group-hover:scale-110 group-hover:rotate-3 transition-transform', stat.iconBg]">
+                {{ stat.icon }}
+              </div>
+            </div>
+            <p :class="['text-[28px] font-bold tracking-tight tabular-nums leading-none', stat.numberColor]">
+              {{ stat.value }}
+            </p>
+            <p class="text-[11px] text-slate-500 mt-1.5">{{ stat.desc }}</p>
+          </div>
+        </button>
+      </section>
+
+      <!-- ════════════════════════════════════════════════════════════
+           CHARTS ROW
+      ════════════════════════════════════════════════════════════ -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-4 dash-stagger">
+
+        <!-- Revenue Chart -->
+        <div class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl overflow-hidden hover:shadow-lg transition-shadow">
+          <div class="px-5 py-4 border-b border-slate-100 flex justify-between items-center bg-gradient-to-r from-slate-50/80 to-white">
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <span class="inline-block w-1 h-4 bg-gradient-to-b from-blue-500 to-indigo-600 rounded"></span>
+                Revenue Analytics
+              </h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">Monthly revenue trends</p>
+            </div>
+            <div class="flex items-center gap-3 text-[11px]">
+              <span class="flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 rounded-full">
+                <span class="w-2 h-2 bg-blue-500 rounded-full"></span>
+                <span class="text-blue-700 font-semibold">Revenue</span>
+              </span>
+              <span class="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 rounded-full">
+                <span class="w-2 h-2 bg-emerald-500 rounded-full"></span>
+                <span class="text-emerald-700 font-semibold">Collected</span>
+              </span>
+            </div>
+          </div>
+          <div class="p-5">
+            <RevenueChart :data="metrics.monthly_revenue" />
+          </div>
+        </div>
+
+        <!-- Appointment Status -->
+        <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden hover:shadow-lg transition-shadow">
+          <div class="px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 to-white">
+            <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+              <span class="inline-block w-1 h-4 bg-gradient-to-b from-purple-500 to-pink-500 rounded"></span>
+              Appointment Status
+            </h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">Distribution overview</p>
+          </div>
+          <div class="p-5">
+            <AppointmentChart :data="metrics.appointment_stats" />
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════════════════════════════════════
+           TODAY'S ACTIVITY (4 quick links)
+      ════════════════════════════════════════════════════════════ -->
+      <section class="bg-white border border-slate-200 rounded-2xl p-5 dash-stagger hover:shadow-lg transition-shadow">
+        <div class="flex justify-between items-center mb-4">
+          <div>
+            <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+              <span class="inline-block w-1 h-4 bg-gradient-to-b from-emerald-500 to-teal-500 rounded"></span>
+              Today's Activity
+            </h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">{{ currentDate }}</p>
+          </div>
+          <span class="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 px-2.5 py-1 bg-emerald-50 rounded-full border border-emerald-200">
+            <span class="relative flex w-1.5 h-1.5">
+              <span class="absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75 animate-ping"></span>
+              <span class="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
+            </span>
+            LIVE
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button @click="$router.push('/appointments')"
+            class="dash-activity group relative overflow-hidden flex items-center gap-3 p-4 rounded-xl border border-blue-100 bg-gradient-to-br from-blue-50 to-blue-100/60 hover:from-blue-100 hover:to-blue-200/80 hover:border-blue-300 hover:shadow-md transition-all text-left">
+            <div class="w-11 h-11 bg-gradient-to-br from-blue-500 to-blue-700 rounded-xl flex items-center justify-center text-white text-lg shadow-md shadow-blue-200 group-hover:scale-110 group-hover:rotate-3 transition-transform">📅</div>
+            <div class="flex-1">
+              <p class="text-2xl font-bold text-blue-700 leading-tight tabular-nums">{{ metrics.today.appointments }}</p>
+              <p class="text-[11px] text-blue-700/80 font-semibold mt-0.5 flex items-center gap-1">
+                Appointments <span class="opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all">→</span>
+              </p>
+            </div>
+          </button>
+
+          <button @click="$router.push('/encounters')"
+            class="dash-activity group relative overflow-hidden flex items-center gap-3 p-4 rounded-xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-emerald-100/60 hover:from-emerald-100 hover:to-emerald-200/80 hover:border-emerald-300 hover:shadow-md transition-all text-left">
+            <div class="w-11 h-11 bg-gradient-to-br from-emerald-500 to-emerald-700 rounded-xl flex items-center justify-center text-white text-lg shadow-md shadow-emerald-200 group-hover:scale-110 group-hover:rotate-3 transition-transform">🩺</div>
+            <div class="flex-1">
+              <p class="text-2xl font-bold text-emerald-700 leading-tight tabular-nums">{{ metrics.today.encounters }}</p>
+              <p class="text-[11px] text-emerald-700/80 font-semibold mt-0.5 flex items-center gap-1">
+                Encounters <span class="opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all">→</span>
+              </p>
+            </div>
+          </button>
+
+          <button @click="$router.push('/prescriptions')"
+            class="dash-activity group relative overflow-hidden flex items-center gap-3 p-4 rounded-xl border border-purple-100 bg-gradient-to-br from-purple-50 to-purple-100/60 hover:from-purple-100 hover:to-purple-200/80 hover:border-purple-300 hover:shadow-md transition-all text-left">
+            <div class="w-11 h-11 bg-gradient-to-br from-purple-500 to-purple-700 rounded-xl flex items-center justify-center text-white text-lg shadow-md shadow-purple-200 group-hover:scale-110 group-hover:rotate-3 transition-transform">💊</div>
+            <div class="flex-1">
+              <p class="text-2xl font-bold text-purple-700 leading-tight tabular-nums">{{ pendingPrescriptions }}</p>
+              <p class="text-[11px] text-purple-700/80 font-semibold mt-0.5 flex items-center gap-1">
+                Pending Rx <span class="opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all">→</span>
+              </p>
+            </div>
+          </button>
+
+          <button @click="$router.push('/lab-tests')"
+            class="dash-activity group relative overflow-hidden flex items-center gap-3 p-4 rounded-xl border border-orange-100 bg-gradient-to-br from-orange-50 to-orange-100/60 hover:from-orange-100 hover:to-orange-200/80 hover:border-orange-300 hover:shadow-md transition-all text-left">
+            <div class="w-11 h-11 bg-gradient-to-br from-orange-500 to-orange-700 rounded-xl flex items-center justify-center text-white text-lg shadow-md shadow-orange-200 group-hover:scale-110 group-hover:rotate-3 transition-transform">🧪</div>
+            <div class="flex-1">
+              <p class="text-2xl font-bold text-orange-700 leading-tight tabular-nums">{{ pendingLabTests }}</p>
+              <p class="text-[11px] text-orange-700/80 font-semibold mt-0.5 flex items-center gap-1">
+                Pending Labs <span class="opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all">→</span>
+              </p>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════════════════════════════════════
+           DEPARTMENTS OVERVIEW
+      ════════════════════════════════════════════════════════════ -->
+      <section class="bg-white border border-slate-200 rounded-2xl overflow-hidden dash-stagger hover:shadow-lg transition-shadow">
+        <div class="px-5 py-4 border-b border-slate-100 flex justify-between items-center bg-gradient-to-r from-slate-50/80 to-white">
+          <div>
+            <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+              <span class="inline-block w-1 h-4 bg-gradient-to-b from-cyan-500 to-blue-500 rounded"></span>
+              Departments Overview
+            </h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">{{ departmentStore.list.length }} active departments</p>
+          </div>
+          <router-link to="/departments"
+            class="text-[11px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1 px-3 py-1.5 rounded-lg hover:bg-blue-50 transition-colors">
+            View All <span>→</span>
+          </router-link>
+        </div>
+
+        <div class="p-5">
+          <div v-if="departmentStore.list.length === 0" class="text-center py-10 text-xs text-slate-400">
+            <div class="text-3xl mb-2 opacity-50">🏥</div>
+            No departments yet
+          </div>
+          <div v-else class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+            <router-link
+              v-for="dept in departmentStore.list.slice(0, 8)"
+              :key="dept.name"
+              :to="`/departments/${dept.name}`"
+              class="dash-dept group relative overflow-hidden block p-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:shadow-md hover:-translate-y-0.5 transition-all bg-gradient-to-br from-white to-slate-50/50"
+            >
+              <div class="flex items-center justify-between mb-3">
+                <div :class="['w-11 h-11 rounded-xl flex items-center justify-center text-xl shadow-sm group-hover:scale-110 group-hover:rotate-3 transition-transform', getDeptColor(dept.department_name)]">
+                  {{ getDeptIcon(dept.department_name) }}
+                </div>
+                <span class="text-slate-300 group-hover:text-blue-600 group-hover:translate-x-1 transition-all">→</span>
+              </div>
+              <h4 class="font-bold text-sm text-slate-800 truncate">{{ dept.department_name }}</h4>
+              <div class="flex justify-between mt-3 pt-3 border-t border-slate-100 text-[11px]">
+                <span class="text-slate-500 flex items-center gap-1">
+                  <span>👨‍⚕️</span>
+                  <strong class="text-slate-700 tabular-nums">{{ dept.doctor_count || 0 }}</strong>
+                </span>
+                <span class="text-blue-600 font-bold flex items-center gap-1 tabular-nums">
+                  <span>📅</span> {{ dept.appointment_count || 0 }}
+                </span>
+              </div>
+            </router-link>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════════════════════════════════════
+           BOTTOM ROW — Top Doctors + Inventory Alerts
+      ════════════════════════════════════════════════════════════ -->
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-4 dash-stagger">
+
+        <!-- Top Doctors -->
+        <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden hover:shadow-lg transition-shadow">
+          <div class="px-5 py-4 border-b border-slate-100 flex justify-between items-center bg-gradient-to-r from-amber-50/40 to-white">
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <span class="text-base">🏆</span> Top Performing Doctors
+              </h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">Most appointments this period</p>
+            </div>
+            <router-link to="/doctors" class="text-[11px] text-blue-600 hover:text-blue-800 font-bold px-3 py-1.5 rounded-lg hover:bg-blue-50 transition-colors">
+              View All →
+            </router-link>
+          </div>
+
+          <div class="p-3">
+            <div v-if="!metrics.top_doctors?.length" class="text-center py-10 text-xs text-slate-400">
+              <div class="text-3xl mb-2 opacity-50">👨‍⚕️</div>
+              No data yet
+            </div>
+            <div v-else class="space-y-1">
+              <div v-for="(doc, idx) in metrics.top_doctors" :key="doc.doctor"
+                class="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition-colors group cursor-pointer">
+                <div :class="['w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold flex-shrink-0 shadow-sm', getRankStyle(idx)]">
+                  {{ idx + 1 }}
+                </div>
+
+                <div class="flex-1 min-w-0">
+                  <p class="font-bold text-sm text-slate-800 truncate group-hover:text-blue-700 transition-colors">{{ doc.doctor_name }}</p>
+                  <p class="text-[11px] text-slate-500 truncate">{{ doc.specialization }}</p>
+                </div>
+
+                <div class="text-right">
+                  <p class="text-lg font-bold text-blue-600 tabular-nums leading-none">{{ doc.appointment_count }}</p>
+                  <p class="text-[9px] text-slate-500 font-bold uppercase tracking-wider mt-1">appts</p>
+                </div>
+
+                <div class="w-16">
+                  <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div class="h-full bg-gradient-to-r from-blue-400 via-blue-500 to-indigo-600 transition-all duration-1000 rounded-full"
+                      :style="{ width: getDocPercent(doc, idx) + '%' }"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inventory Alerts -->
+        <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden hover:shadow-lg transition-shadow">
+          <div class="px-5 py-4 border-b border-slate-100 flex justify-between items-center bg-gradient-to-r from-amber-50/40 to-white">
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <span class="text-base">⚠️</span> Inventory Alerts
+              </h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">Medicines requiring attention</p>
+            </div>
+            <router-link to="/medicines" class="text-[11px] text-blue-600 hover:text-blue-800 font-bold px-3 py-1.5 rounded-lg hover:bg-blue-50 transition-colors">
+              Manage →
+            </router-link>
+          </div>
+
+          <div class="p-3">
+            <div v-if="!metrics.low_stock_alerts?.length" class="text-center py-10">
+              <div class="w-14 h-14 bg-gradient-to-br from-emerald-100 to-emerald-200 rounded-2xl mx-auto flex items-center justify-center text-2xl mb-3 shadow-md shadow-emerald-100">
+                ✓
+              </div>
+              <p class="text-sm font-bold text-emerald-700">All Well Stocked</p>
+              <p class="text-[11px] text-slate-500 mt-1">No medicines need restocking</p>
+            </div>
+            <div v-else class="space-y-1">
+              <router-link to="/medicines" v-for="med in metrics.low_stock_alerts.slice(0, 5)" :key="med.medicine_name"
+                class="flex items-center gap-3 p-3 rounded-xl hover:bg-amber-50/70 transition-colors group">
+                <div :class="['w-9 h-9 rounded-xl flex items-center justify-center text-base flex-shrink-0 shadow-sm',
+                  med.stock_quantity === 0
+                    ? 'bg-gradient-to-br from-red-100 to-red-200 text-red-700'
+                    : 'bg-gradient-to-br from-amber-100 to-amber-200 text-amber-700']">
+                  {{ med.stock_quantity === 0 ? '🚨' : '⚠️' }}
+                </div>
+
+                <div class="flex-1 min-w-0">
+                  <p class="font-bold text-sm text-slate-800 truncate group-hover:text-amber-700 transition-colors">{{ med.medicine_name }}</p>
+                  <p class="text-[11px] text-slate-500">
+                    Reorder level: <strong class="text-slate-700 tabular-nums">{{ med.reorder_level }}</strong>
+                  </p>
+                </div>
+
+                <div class="text-right">
+                  <p :class="['text-lg font-bold tabular-nums leading-none', med.stock_quantity === 0 ? 'text-red-600' : 'text-amber-600']">
+                    {{ med.stock_quantity }}
+                  </p>
+                  <p class="text-[9px] text-slate-500 font-bold uppercase tracking-wider mt-1">in stock</p>
+                </div>
+              </router-link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════════════════════════════════════
+           QUICK ACTIONS FOOTER
+      ════════════════════════════════════════════════════════════ -->
+      <section class="relative overflow-hidden rounded-2xl dash-stagger">
+        <div class="absolute inset-0 bg-gradient-to-r from-slate-900 via-blue-900 to-indigo-900"></div>
+        <div class="absolute -top-16 -right-16 w-56 h-56 bg-blue-500/15 rounded-full blur-3xl"></div>
+        <div class="absolute -bottom-16 -left-16 w-56 h-56 bg-indigo-500/15 rounded-full blur-3xl"></div>
+
+        <div class="relative flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 text-white">
+          <div>
+            <h3 class="font-bold text-sm flex items-center gap-2">
+              <span class="text-base">⚡</span> Quick Actions
+            </h3>
+            <p class="text-[11px] text-blue-200/80 mt-0.5">Jump to common tasks</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <router-link to="/consultation"
+              class="group px-4 py-2.5 text-xs font-bold bg-white/10 hover:bg-white/20 backdrop-blur border border-white/20 rounded-xl transition-all flex items-center gap-2">
+              <span class="text-base group-hover:scale-110 transition-transform">🩺</span>
+              Start Consultation
+            </router-link>
+            <router-link to="/patients"
+              class="group px-4 py-2.5 text-xs font-bold bg-white/10 hover:bg-white/20 backdrop-blur border border-white/20 rounded-xl transition-all flex items-center gap-2">
+              <span class="text-base group-hover:scale-110 transition-transform">👥</span>
+              New Patient
+            </router-link>
+            <router-link to="/billing"
+              class="group px-4 py-2.5 text-xs font-bold bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-400 hover:to-green-400 rounded-xl shadow-lg shadow-emerald-900/40 transition-all flex items-center gap-2">
+              <span class="text-base group-hover:scale-110 transition-transform">💰</span>
+              Generate Bill
+            </router-link>
+          </div>
+        </div>
+      </section>
+    </template>
+
+    <!-- Loading Skeleton -->
+    <div v-else class="space-y-4">
+      <div v-for="i in 5" :key="i" class="bg-white border border-slate-200 rounded-2xl p-5">
+        <div class="h-4 bg-slate-100 rounded animate-pulse w-1/3 mb-3"></div>
+        <div class="h-8 bg-slate-100 rounded animate-pulse w-1/2"></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { useAuthStore } from '@/stores/auth'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useDashboardStore, useDepartmentStore, usePrescriptionStore, useLabTestStore } from '@/stores'
+import RevenueChart from '@/components/charts/RevenueChart.vue'
+import AppointmentChart from '@/components/charts/AppointmentChart.vue'
+import dayjs from 'dayjs'
+
+const authStore = useAuthStore()
+const dashboardStore = useDashboardStore()
+const departmentStore = useDepartmentStore()
+const prescriptionStore = usePrescriptionStore()
+const labTestStore = useLabTestStore()
+
+const pendingPrescriptions = computed(() => {
+  return prescriptionStore.list.filter(p => p.status === "Active").length
+})
+
+const pendingLabTests = computed(() => {
+  return labTestStore.list.filter(t => t.status === "Pending").length
+})
+
+const loading = ref(false)
+const currentTime = ref(dayjs().format('HH:mm'))
+
+const metrics = computed(() => dashboardStore.metrics)
+const currentDate = computed(() => dayjs().format('dddd, MMMM D, YYYY'))
+
+const collectionRate = computed(() => {
+  if (!metrics.value?.revenue?.total_revenue) return 0
+  return Math.round((metrics.value.revenue.collected_revenue / metrics.value.revenue.total_revenue) * 100)
+})
+
+const deptIcons = {
+  'Cardiology': '❤️', 'Pediatrics': '👶', 'Orthopedics': '🦴',
+  'Gynecology': '👩‍⚕️', 'General Medicine': '🩺', 'Dermatology': '✋',
+  'Neurology': '🧠', 'ENT': '👂', 'Radiology': '📷',
+  'Oncology': '🎗️', 'Psychiatry': '💭', 'Urology': '💧',
+  'Allopathy': '🏥',
+}
+
+const deptColors = {
+  'Cardiology': 'bg-gradient-to-br from-red-50 to-rose-100',
+  'Pediatrics': 'bg-gradient-to-br from-pink-50 to-pink-100',
+  'Orthopedics': 'bg-gradient-to-br from-blue-50 to-blue-100',
+  'Gynecology': 'bg-gradient-to-br from-purple-50 to-purple-100',
+  'General Medicine': 'bg-gradient-to-br from-emerald-50 to-emerald-100',
+  'Dermatology': 'bg-gradient-to-br from-amber-50 to-amber-100',
+  'Neurology': 'bg-gradient-to-br from-indigo-50 to-indigo-100',
+  'ENT': 'bg-gradient-to-br from-yellow-50 to-yellow-100',
+  'Radiology': 'bg-gradient-to-br from-slate-50 to-slate-100',
+  'Oncology': 'bg-gradient-to-br from-violet-50 to-violet-100',
+  'Psychiatry': 'bg-gradient-to-br from-teal-50 to-teal-100',
+  'Urology': 'bg-gradient-to-br from-cyan-50 to-cyan-100',
+  'Allopathy': 'bg-gradient-to-br from-blue-50 to-cyan-100',
+}
+
+const getDeptIcon = (name) => deptIcons[name] || '🏥'
+const getDeptColor = (name) => deptColors[name] || 'bg-gradient-to-br from-slate-50 to-slate-100'
+
+const stats = computed(() => {
+  if (!metrics.value) return []
+  const o = metrics.value.overview
+  return [
+    {
+      label: 'Patients', value: o.total_patients, icon: '👥',
+      iconBg: 'bg-gradient-to-br from-blue-400 to-blue-600 text-white',
+      bgSoft: 'bg-blue-50',
+      hoverBorder: 'hover:border-blue-300',
+      numberColor: 'text-slate-900',
+      desc: 'Active patients', route: '/patients',
+    },
+    {
+      label: 'Doctors', value: o.total_doctors, icon: '👨‍⚕️',
+      iconBg: 'bg-gradient-to-br from-emerald-400 to-emerald-600 text-white',
+      bgSoft: 'bg-emerald-50',
+      hoverBorder: 'hover:border-emerald-300',
+      numberColor: 'text-slate-900',
+      desc: 'On staff', route: '/doctors',
+    },
+    {
+      label: 'Appointments', value: o.total_appointments, icon: '📅',
+      iconBg: 'bg-gradient-to-br from-purple-400 to-purple-600 text-white',
+      bgSoft: 'bg-purple-50',
+      hoverBorder: 'hover:border-purple-300',
+      numberColor: 'text-slate-900',
+      desc: 'All time', route: '/appointments',
+    },
+    {
+      label: 'Encounters', value: o.total_encounters, icon: '🩺',
+      iconBg: 'bg-gradient-to-br from-orange-400 to-orange-600 text-white',
+      bgSoft: 'bg-orange-50',
+      hoverBorder: 'hover:border-orange-300',
+      numberColor: 'text-slate-900',
+      desc: 'Consultations', route: '/encounters',
+    },
+  ]
+})
+
+const getRankStyle = (idx) => {
+  const styles = [
+    'bg-gradient-to-br from-yellow-300 via-amber-400 to-orange-500 text-white shadow-md shadow-amber-200',
+    'bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 text-white shadow-md shadow-slate-200',
+    'bg-gradient-to-br from-orange-300 via-orange-500 to-orange-700 text-white shadow-md shadow-orange-200',
+  ]
+  return styles[idx] || 'bg-gradient-to-br from-slate-100 to-slate-200 text-slate-700'
+}
+
+const getDocPercent = (doc, idx) => {
+  if (!metrics.value?.top_doctors?.length) return 0
+  const max = Math.max(...metrics.value.top_doctors.map(d => d.appointment_count))
+  return max > 0 ? (doc.appointment_count / max) * 100 : 0
+}
+
+function formatNum(val) {
+  if (!val) return '0'
+  return Number(val).toLocaleString('en-IN')
+}
+
+async function refresh() {
+  loading.value = true
+  try {
+    await Promise.all([
+      dashboardStore.fetchMetrics(),
+      departmentStore.fetchAll(),
+      prescriptionStore.fetchAll(),
+      labTestStore.fetchAll(),
+    ])
+  } finally {
+    loading.value = false
+  }
+}
+
+let timeInterval = null
+
+onMounted(() => {
+  refresh()
+  timeInterval = setInterval(() => {
+    currentTime.value = dayjs().format('HH:mm')
+  }, 60000)
+})
+
+onUnmounted(() => {
+  if (timeInterval) clearInterval(timeInterval)
+})
+</script>
+
+<style scoped>
+/* ────────────────────────────────────────────────────────────
+   Dashboard entry animation — gentle fade + lift, staggered
+──────────────────────────────────────────────────────────── */
+.dash-root > * {
+  animation: dashFadeUp 0.5s ease-out both;
+}
+
+.dash-stagger {
+  animation-fill-mode: both;
+}
+
+.dash-root > *:nth-child(1) { animation-delay: 0ms; }
+.dash-root > *:nth-child(2) { animation-delay: 60ms; }
+.dash-root > *:nth-child(3) { animation-delay: 120ms; }
+.dash-root > *:nth-child(4) { animation-delay: 180ms; }
+.dash-root > *:nth-child(5) { animation-delay: 240ms; }
+.dash-root > *:nth-child(6) { animation-delay: 300ms; }
+.dash-root > *:nth-child(7) { animation-delay: 360ms; }
+.dash-root > *:nth-child(8) { animation-delay: 420ms; }
+
+@keyframes dashFadeUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Subtle lift on KPI / department / activity cards */
+.dash-kpi,
+.dash-dept,
+.dash-activity,
+.dash-card {
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  will-change: transform;
+}
+
+/* Tabular numbers for consistent stat alignment */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* Soften default ping animation a touch */
+@keyframes ping {
+  75%, 100% { transform: scale(2); opacity: 0; }
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .dash-root > *,
+  .dash-kpi,
+  .dash-dept,
+  .dash-activity,
+  .dash-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+</style>

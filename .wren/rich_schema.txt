@@ -1,0 +1,252 @@
+# HOSPITAL DATABASE SCHEMA (USE THESE EXACT NAMES)
+# Generated automatically from live DB
+======================================================================
+
+## TABLE: patients
+   Real name: `tabPatient`
+   Total rows: 63
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'PAT-20260604-0001')
+     - creation: datetime(6) NULL   (example: '2026-06-04 12:10:31.202722')
+     - modified: datetime(6) NULL   (example: '2026-06-04 12:10:31.202722')
+     - modified_by: varchar(140) NULL   (example: 'Administrator')
+     - owner: varchar(140) NULL   (example: 'Administrator')
+     - naming_series: varchar(140) NULL   (example: 'PAT-.YYYY.MM.DD.-.####')
+     - patient_name: varchar(140) NULL   (example: 'Arjun Sharma')
+     - age: int(11) NOT NULL   (example: '32')
+     - gender: varchar(140) NULL   (example: 'Male')
+     - phone: varchar(140) NULL   (example: '9876501001')
+     - email: varchar(140) NULL   (example: 'arjun.sharma@email.com')
+     - blood_group: varchar(140) NULL   (example: 'O+')
+     - status: varchar(140) NULL   (example: 'Active')
+     - address: text NULL   (example: '12, Gandhi Nagar, Coimbatore')
+     - emergency_contact: varchar(140) NULL   (example: 'Priya Sharma')
+     - emergency_phone: varchar(140) NULL   (example: '9876501002')
+
+## TABLE: doctors
+   Real name: `tabDoctor`
+   Total rows: 17
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'DOC-2026-0001')
+     - creation: datetime(6) NULL   (example: '2026-06-02 10:21:18.203180')
+     - modified: datetime(6) NULL   (example: '2026-06-02 10:21:18.203180')
+     - modified_by: varchar(140) NULL   (example: 'Administrator')
+     - owner: varchar(140) NULL   (example: 'Administrator')
+     - naming_series: varchar(140) NULL   (example: 'DOC-.YYYY.-.####')
+     - doctor_name: varchar(140) NULL   (example: 'Dr. Rajesh Kumar')
+     - specialization: varchar(140) NULL   (example: 'Cardiologist')
+     - department: varchar(140) NULL   (example: 'Cardiology')
+     - phone: varchar(140) NULL   (example: '9876543210')
+     - email: varchar(140) NULL   (example: 'rajesh@hospital.com')
+     - consultation_fee: decimal(21,9) NOT NULL   (example: '800.000000000')
+     - status: varchar(140) NULL   (example: 'Active')
+     - qualification: varchar(140) NULL   (example: 'MBBS, MD')
+     - experience_years: int(11) NOT NULL   (example: '15')
+
+## TABLE: departments
+   Real name: `tabDepartment`
+   Total rows: 13
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'Allopathy')
+     - creation: datetime(6) NULL   (example: '2026-06-02 10:52:14.547633')
+     - modified: datetime(6) NULL   (example: '2026-06-04 12:43:55.150273')
+     - modified_by: varchar(140) NULL   (example: 'Administrator')
+     - owner: varchar(140) NULL   (example: 'Guest')
+     - department_name: varchar(140) NULL   (example: 'Allopathy')
+     - status: varchar(140) NULL   (example: 'Active')
+     - description: text NULL
+
+## TABLE: appointments
+   Real name: `tabAppointment`
+   Total rows: 172
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'APT-2026-0001')
+     - creation: datetime(6) NULL   (example: '2026-06-04 12:13:59.741716')
+     - modified: datetime(6) NULL   (example: '2026-06-04 12:44:33.959176')
+     - modified_by: varchar(140) NULL   (example: 'Guest')
+     - owner: varchar(140) NULL   (example: 'Administrator')
+     - naming_series: varchar(140) NULL   (example: 'APT-.YYYY.-.####')
+     - patient: varchar(140) NULL   (example: 'PAT-20260604-0002')
+     - patient_name: varchar(140) NULL   (example: 'Priya Sharma')
+     - doctor: varchar(140) NULL   (example: 'DOC-2026-0001')
+     - department: varchar(140) NULL   (example: 'Cardiology')
+     - appointment_date: date NULL   (example: '2026-06-04')
+     - appointment_time: time(6) NULL   (example: '12:36:00')
+     - status: varchar(140) NULL   (example: 'Completed')
+     - reason: text NULL   (example: 'Fever')
+     - encounter: varchar(140) NULL   (example: 'ENC-2026-0001')
+     - notes: text NULL
+
+## TABLE: encounters
+   Real name: `tabEncounter`
+   Total rows: 172
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'ENC-2026-0001')
+     - creation: datetime(6) NULL   (example: '2026-06-04 12:13:59.756063')
+     - modified: datetime(6) NULL   (example: '2026-06-04 12:45:42.694648')
+     - modified_by: varchar(140) NULL   (example: 'Administrator')
+     - owner: varchar(140) NULL   (example: 'Administrator')
+     - naming_series: varchar(140) NULL   (example: 'ENC-.YYYY.-.####')
+     - patient: varchar(140) NULL   (example: 'PAT-20260604-0002')
+     - patient_name: varchar(140) NULL   (example: 'Priya Sharma')
+     - doctor: varchar(140) NULL   (example: 'DOC-2026-0001')
+     - doctor_name: varchar(140) NULL   (example: 'Dr. Rajesh Kumar')
+     - encounter_date: date NULL   (example: '2026-06-04')
+     - appointment: varchar(140) NULL   (example: 'APT-2026-0001')
+     - status: varchar(140) NULL   (example: 'Completed')
+     - chief_complaint: text NULL   (example: 'Fever')
+     - diagnosis: text NULL   (example: 'take warm water')
+     - prescription: varchar(140) NULL   (example: 'RX-2026-0002')
+     - billing: varchar(140) NULL   (example: 'BILL-2026-0002')
+     - notes: text NULL   (example: 'take medicine clearly')
+
+## TABLE: billings
+   Real name: `tabBilling`
+   Total rows: 5
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'BILL-2026-0001')
+     - creation: datetime(6) NULL   (example: '2026-06-04 12:34:27.576024')
+     - modified: datetime(6) NULL   (example: '2026-06-04 12:34:43.138443')
+     - modified_by: varchar(140) NULL   (example: 'Guest')
+     - owner: varchar(140) NULL   (example: 'Guest')
+     - naming_series: varchar(140) NULL   (example: 'BILL-.YYYY.-.####')
+     - patient: varchar(140) NULL   (example: 'PAT-20260604-0010')
+     - patient_name: varchar(140) NULL   (example: 'Rahul Verma')
+     - encounter: varchar(140) NULL   (example: 'ENC-2026-0002')
+     - billing_date: date NULL   (example: '2026-06-04')
+     - appointment: varchar(140) NULL
+     - consultation_fee: decimal(21,9) NOT NULL   (example: '800.000000000')
+     - medicine_charges: decimal(21,9) NOT NULL   (example: '0E-9')
+     - lab_charges: decimal(21,9) NOT NULL   (example: '0E-9')
+     - other_charges: decimal(21,9) NOT NULL   (example: '0E-9')
+     - discount: decimal(21,9) NOT NULL   (example: '0E-9')
+     - total_amount: decimal(21,9) NOT NULL   (example: '800.000000000')
+     - amount_paid: decimal(21,9) NOT NULL   (example: '800.000000000')
+     - pending_amount: decimal(21,9) NOT NULL   (example: '0E-9')
+     - payment_status: varchar(140) NULL   (example: 'Paid')
+     - notes: text NULL
+
+## TABLE: lab_tests
+   Real name: `tabLab Test`
+   Total rows: 4
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'LAB-2026-0001')
+     - creation: datetime(6) NULL   (example: '2026-06-04 12:34:00.781483')
+     - modified: datetime(6) NULL   (example: '2026-06-04 12:34:21.014715')
+     - modified_by: varchar(140) NULL   (example: 'Guest')
+     - owner: varchar(140) NULL   (example: 'Guest')
+     - naming_series: varchar(140) NULL   (example: 'LAB-.YYYY.-.####')
+     - patient: varchar(140) NULL   (example: 'PAT-20260604-0010')
+     - patient_name: varchar(140) NULL   (example: 'Rahul Verma')
+     - doctor: varchar(140) NULL   (example: 'DOC-2026-0001')
+     - test_name: varchar(140) NULL   (example: 'HbA1c')
+     - test_date: date NULL   (example: '2026-06-05')
+     - encounter: varchar(140) NULL   (example: 'ENC-2026-0002')
+     - status: varchar(140) NULL   (example: 'Completed')
+     - charges: decimal(21,9) NOT NULL   (example: '350.000000000')
+     - amount_paid: decimal(21,9) NOT NULL   (example: '350.000000000')
+     - payment_status: varchar(140) NULL   (example: 'Paid')
+     - billed: int(1) NOT NULL   (example: '1')
+     - result: text NULL
+     - notes: text NULL
+
+## TABLE: lab_test_master
+   Real name: `tabLab Test Master`
+   Total rows: 12
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'Blood Sugar Fasting')
+     - creation: datetime(6) NULL   (example: '2026-06-02 10:21:18.513621')
+     - modified: datetime(6) NULL   (example: '2026-06-02 10:21:18.513621')
+     - modified_by: varchar(140) NULL   (example: 'Administrator')
+     - owner: varchar(140) NULL   (example: 'Administrator')
+     - test_name: varchar(140) NULL   (example: 'Blood Sugar Fasting')
+     - standard_charges: decimal(21,9) NOT NULL   (example: '80.000000000')
+     - status: varchar(140) NULL   (example: 'Active')
+     - description: text NULL
+
+## TABLE: medicine_master
+   Real name: `tabMedicine Master`
+   Total rows: 12
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'Amoxicillin 500mg')
+     - creation: datetime(6) NULL   (example: '2026-06-02 10:21:18.429592')
+     - modified: datetime(6) NULL   (example: '2026-06-05 18:35:12.265138')
+     - modified_by: varchar(140) NULL   (example: 'admin@a2bhospital.com')
+     - owner: varchar(140) NULL   (example: 'Administrator')
+     - medicine_name: varchar(140) NULL   (example: 'Amoxicillin 500mg')
+     - medicine_type: varchar(140) NULL   (example: 'Capsule')
+     - status: varchar(140) NULL   (example: 'Active')
+     - unit_price: decimal(21,9) NOT NULL   (example: '5.000000000')
+     - stock_quantity: int(11) NOT NULL   (example: '490')
+     - reorder_level: int(11) NOT NULL   (example: '30')
+     - manufacturer: varchar(140) NULL   (example: 'Sun Pharma')
+
+## TABLE: prescriptions
+   Real name: `tabPrescription`
+   Total rows: 5
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'RX-2026-0001')
+     - creation: datetime(6) NULL   (example: '2026-06-04 12:34:00.757939')
+     - modified: datetime(6) NULL   (example: '2026-06-04 12:34:13')
+     - modified_by: varchar(140) NULL   (example: 'Guest')
+     - owner: varchar(140) NULL   (example: 'Guest')
+     - naming_series: varchar(140) NULL   (example: 'RX-.YYYY.-.####')
+     - patient: varchar(140) NULL   (example: 'PAT-20260604-0010')
+     - patient_name: varchar(140) NULL   (example: 'Rahul Verma')
+     - doctor: varchar(140) NULL   (example: 'DOC-2026-0001')
+     - prescription_date: date NULL   (example: '2026-06-05')
+     - encounter: varchar(140) NULL   (example: 'ENC-2026-0002')
+     - status: varchar(140) NULL   (example: 'Completed')
+     - total_amount: decimal(21,9) NOT NULL   (example: '12.000000000')
+     - notes: text NULL   (example: '12.0')
+     - payment_status: varchar(140) NULL   (example: 'Unpaid')
+
+## TABLE: prescription_items
+   Real name: `tabPrescription Item`
+   Total rows: 5
+   Columns:
+     - name: varchar(140) NOT NULL   (example: 'new-0670e8871')
+     - creation: datetime(6) NULL   (example: '2026-06-05 18:35:12')
+     - modified: datetime(6) NULL   (example: '2026-06-05 18:35:12')
+     - modified_by: varchar(140) NULL   (example: 'Administrator')
+     - owner: varchar(140) NULL   (example: 'Administrator')
+     - medicine: varchar(140) NULL   (example: 'Amoxicillin 500mg')
+     - dosage: varchar(140) NULL   (example: '1 units per dose')
+     - frequency: varchar(140) NULL   (example: '1-0-1')
+     - duration_days: int(11) NOT NULL   (example: '5')
+     - timing: varchar(140) NULL   (example: 'After Food')
+     - quantity: int(11) NOT NULL   (example: '10')
+     - unit_price: decimal(21,9) NOT NULL   (example: '5.000000000')
+     - amount: decimal(21,9) NOT NULL   (example: '50.000000000')
+
+## TABLE: payment_history
+   Real name: `tabPayment History`
+   Total rows: 6
+   Columns:
+     - name: varchar(140) NOT NULL   (example: '8p743us4ae')
+     - creation: datetime(6) NULL   (example: '2026-06-08 15:19:27.160660')
+     - modified: datetime(6) NULL   (example: '2026-06-08 15:20:08.706706')
+     - modified_by: varchar(140) NULL   (example: 'admin@a2bhospital.com')
+     - owner: varchar(140) NULL   (example: 'admin@a2bhospital.com')
+     - payment_date: date NULL   (example: '2026-06-08')
+     - amount: decimal(21,9) NOT NULL   (example: '1300.000000000')
+     - mode: varchar(140) NULL   (example: 'Cash')
+     - remarks: text NULL
+     - payment_mode: varchar(140) NULL
+
+======================================================================
+
+## CRITICAL RULES FOR SQL GENERATION:
+1. Use lowercase Wren names (patients, doctors) NOT tabPatient
+2. Frappe primary key is always `name` (a string ID like 'PAT-0001')
+3. Patient ID linking: appointments.patient = patients.name
+4. Doctor ID linking: appointments.doctor = doctors.name
+5. Status fields use specific values:
+   - appointments.status: 'Scheduled', 'Completed', 'Cancelled', 'No Show'
+   - billings.payment_status: 'Paid', 'Unpaid', 'Partially Paid'
+   - lab_tests.status: 'Ordered', 'Sample Collected', 'Completed', 'Cancelled'
+6. Date columns: use DATE(column) for date-only comparisons
+7. Always use LIKE '%value%' for name searches
+8. For 'top N' queries, use ORDER BY ... DESC LIMIT N
+9. For aggregates, NEVER use LIMIT (unless asked for top N)
+10. Date filtering: WHERE DATE(appointment_date) = CURDATE() for today

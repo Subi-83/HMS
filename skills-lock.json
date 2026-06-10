@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "wren": {
+      "source": "Canner/WrenAI",
+      "sourceType": "github",
+      "skillPath": "skills/wren/SKILL.md",
+      "computedHash": "53a005cb2efd613547f8fd2c5f450c63d4f945efacc7e2e7f9175034d045c828"
+    }
+  }
+}

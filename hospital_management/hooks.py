@@ -1,0 +1,7 @@
+app_name = "hospital_management"
+app_title = "Hospital Management"
+app_publisher = "rohith"
+app_description = "Full Hospital Digital Automation"
+app_email = "lemestarkid@gmail.com"
+app_license = "MIT"
+app_version = "1.0.0"

@@ -1,0 +1,94 @@
+name: payment_history
+table_reference:
+  catalog: ''
+  schema: _c771564eb43df39d
+  table: tabPayment History
+columns:
+- name: name
+  type: VARCHAR(140)
+  is_calculated: false
+  not_null: true
+  is_primary_key: true
+  properties: {}
+- name: creation
+  type: DATETIME(6)
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+- name: modified
+  type: DATETIME(6)
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+- name: modified_by
+  type: VARCHAR(140)
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+- name: owner
+  type: VARCHAR(140)
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+- name: docstatus
+  type: INT(1)
+  is_calculated: false
+  not_null: true
+  is_primary_key: false
+  properties: {}
+- name: idx
+  type: INT(8)
+  is_calculated: false
+  not_null: true
+  is_primary_key: false
+  properties: {}
+- name: payment_date
+  type: DATE
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+- name: amount
+  type: DECIMAL(21, 9)
+  is_calculated: false
+  not_null: true
+  is_primary_key: false
+  properties: {}
+- name: mode
+  type: VARCHAR(140)
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+- name: remarks
+  type: TEXT
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+- name: parent
+  type: VARCHAR(140)
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+- name: parentfield
+  type: VARCHAR(140)
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+- name: parenttype
+  type: VARCHAR(140)
+  is_calculated: false
+  not_null: false
+  is_primary_key: false
+  properties: {}
+primary_key: name
+cached: false
+properties:
+  description: Child payment records captured against a billing document.

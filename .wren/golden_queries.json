@@ -1,0 +1,306 @@
+{
+  "version": "1.0",
+  "description": "Golden query library for hospital AI assistant",
+  "queries": [
+    {
+      "category": "patients_basic",
+      "question": "How many patients do we have?",
+      "sql": "SELECT COUNT(*) AS total_patients FROM patients",
+      "tables": ["patients"]
+    },
+    {
+      "category": "patients_basic",
+      "question": "List all patients",
+      "sql": "SELECT name, patient_name, age, gender FROM patients LIMIT 100",
+      "tables": ["patients"]
+    },
+    {
+      "category": "patients_demographics",
+      "question": "How many male and female patients do we have?",
+      "sql": "SELECT gender, COUNT(*) AS count FROM patients GROUP BY gender",
+      "tables": ["patients"]
+    },
+    {
+      "category": "patients_demographics",
+      "question": "What's the average age of patients?",
+      "sql": "SELECT ROUND(AVG(age), 1) AS avg_age FROM patients WHERE age IS NOT NULL",
+      "tables": ["patients"]
+    },
+    {
+      "category": "patients_search",
+      "question": "Find patient named John",
+      "sql": "SELECT name, patient_name, age, gender, mobile FROM patients WHERE patient_name LIKE '%John%' LIMIT 20",
+      "tables": ["patients"]
+    },
+    {
+      "category": "doctors_basic",
+      "question": "How many doctors are there?",
+      "sql": "SELECT COUNT(*) AS total_doctors FROM doctors",
+      "tables": ["doctors"]
+    },
+    {
+      "category": "doctors_basic",
+      "question": "List all doctors",
+      "sql": "SELECT name, doctor_name, specialization, mobile FROM doctors LIMIT 100",
+      "tables": ["doctors"]
+    },
+    {
+      "category": "doctors_by_dept",
+      "question": "How many doctors are in each department?",
+      "sql": "SELECT d.department_name, COUNT(dr.name) AS doctor_count FROM departments d LEFT JOIN doctors dr ON dr.department = d.name GROUP BY d.name, d.department_name ORDER BY doctor_count DESC",
+      "tables": ["doctors", "departments"]
+    },
+    {
+      "category": "doctors_workload",
+      "question": "Top 5 doctors by number of appointments",
+      "sql": "SELECT d.doctor_name, COUNT(a.name) AS appointment_count FROM doctors d JOIN appointments a ON a.doctor = d.name GROUP BY d.name, d.doctor_name ORDER BY appointment_count DESC LIMIT 5",
+      "tables": ["doctors", "appointments"]
+    },
+    {
+      "category": "doctors_workload",
+      "question": "Which doctor has the most appointments?",
+      "sql": "SELECT d.doctor_name, COUNT(a.name) AS appointments FROM doctors d JOIN appointments a ON a.doctor = d.name GROUP BY d.name, d.doctor_name ORDER BY appointments DESC LIMIT 1",
+      "tables": ["doctors", "appointments"]
+    },
+    {
+      "category": "departments_basic",
+      "question": "How many departments are there?",
+      "sql": "SELECT COUNT(*) AS total_departments FROM departments",
+      "tables": ["departments"]
+    },
+    {
+      "category": "departments_basic",
+      "question": "List all departments",
+      "sql": "SELECT name, department_name, status FROM departments LIMIT 100",
+      "tables": ["departments"]
+    },
+    {
+      "category": "departments_active",
+      "question": "Show only active departments",
+      "sql": "SELECT name, department_name FROM departments WHERE status = 'Active' LIMIT 100",
+      "tables": ["departments"]
+    },
+    {
+      "category": "appointments_basic",
+      "question": "How many appointments are there?",
+      "sql": "SELECT COUNT(*) AS total_appointments FROM appointments",
+      "tables": ["appointments"]
+    },
+    {
+      "category": "appointments_today",
+      "question": "How many appointments today?",
+      "sql": "SELECT COUNT(*) AS today_count FROM appointments WHERE DATE(appointment_date) = CURDATE()",
+      "tables": ["appointments"]
+    },
+    {
+      "category": "appointments_status",
+      "question": "Show appointments grouped by status",
+      "sql": "SELECT status, COUNT(*) AS count FROM appointments GROUP BY status ORDER BY count DESC",
+      "tables": ["appointments"]
+    },
+    {
+      "category": "appointments_recent",
+      "question": "List the 10 most recent appointments",
+      "sql": "SELECT a.name, a.appointment_date, p.patient_name, d.doctor_name, a.status FROM appointments a LEFT JOIN patients p ON a.patient = p.name LEFT JOIN doctors d ON a.doctor = d.name ORDER BY a.appointment_date DESC LIMIT 10",
+      "tables": ["appointments", "patients", "doctors"]
+    },
+    {
+      "category": "appointments_pending",
+      "question": "Show all scheduled appointments",
+      "sql": "SELECT a.name, a.appointment_date, p.patient_name, d.doctor_name FROM appointments a JOIN patients p ON a.patient = p.name JOIN doctors d ON a.doctor = d.name WHERE a.status = 'Scheduled' ORDER BY a.appointment_date LIMIT 100",
+      "tables": ["appointments", "patients", "doctors"]
+    },
+    {
+      "category": "billings_basic",
+      "question": "How many bills are there?",
+      "sql": "SELECT COUNT(*) AS total_bills FROM billings",
+      "tables": ["billings"]
+    },
+    {
+      "category": "billings_revenue",
+      "question": "What is the total revenue?",
+      "sql": "SELECT SUM(total_amount) AS total_revenue, SUM(amount_paid) AS total_collected FROM billings",
+      "tables": ["billings"]
+    },
+    {
+      "category": "billings_unpaid",
+      "question": "Show all unpaid bills",
+      "sql": "SELECT b.name, p.patient_name, b.total_amount, b.amount_paid, (b.total_amount - b.amount_paid) AS outstanding FROM billings b LEFT JOIN patients p ON b.patient = p.name WHERE b.payment_status IN ('Unpaid', 'Partially Paid') ORDER BY outstanding DESC LIMIT 100",
+      "tables": ["billings", "patients"]
+    },
+    {
+      "category": "billings_unpaid",
+      "question": "What is the total unpaid amount?",
+      "sql": "SELECT SUM(total_amount - amount_paid) AS total_unpaid FROM billings WHERE payment_status IN ('Unpaid', 'Partially Paid')",
+      "tables": ["billings"]
+    },
+    {
+      "category": "billings_by_status",
+      "question": "Show bills grouped by payment status",
+      "sql": "SELECT payment_status, COUNT(*) AS count, SUM(total_amount) AS total FROM billings GROUP BY payment_status",
+      "tables": ["billings"]
+    },
+    {
+      "category": "billings_top_patients",
+      "question": "Top 10 patients by total billing amount",
+      "sql": "SELECT p.patient_name, SUM(b.total_amount) AS total_billed, COUNT(b.name) AS bill_count FROM billings b JOIN patients p ON b.patient = p.name GROUP BY p.name, p.patient_name ORDER BY total_billed DESC LIMIT 10",
+      "tables": ["billings", "patients"]
+    },
+    {
+      "category": "medicines_basic",
+      "question": "How many medicines are there?",
+      "sql": "SELECT COUNT(*) AS total_medicines FROM medicine_master",
+      "tables": ["medicine_master"]
+    },
+    {
+      "category": "medicines_basic",
+      "question": "List all medicines",
+      "sql": "SELECT name, medicine_name, generic_name, manufacturer, unit_price, stock_quantity FROM medicine_master LIMIT 100",
+      "tables": ["medicine_master"]
+    },
+    {
+      "category": "medicines_stock",
+      "question": "Show low stock medicines",
+      "sql": "SELECT name, medicine_name, stock_quantity, reorder_level FROM medicine_master WHERE stock_quantity <= reorder_level ORDER BY stock_quantity LIMIT 50",
+      "tables": ["medicine_master"]
+    },
+    {
+      "category": "medicines_value",
+      "question": "Total medicine inventory value",
+      "sql": "SELECT SUM(stock_quantity * unit_price) AS inventory_value FROM medicine_master",
+      "tables": ["medicine_master"]
+    },
+    {
+      "category": "prescriptions_top",
+      "question": "Top 5 most prescribed medicines",
+      "sql": "SELECT m.medicine_name, COUNT(pi.name) AS times_prescribed FROM prescription_items pi JOIN medicine_master m ON pi.medicine = m.name GROUP BY m.name, m.medicine_name ORDER BY times_prescribed DESC LIMIT 5",
+      "tables": ["prescription_items", "medicine_master"]
+    },
+    {
+      "category": "prescriptions_basic",
+      "question": "How many prescriptions are there?",
+      "sql": "SELECT COUNT(*) AS total_prescriptions FROM prescriptions",
+      "tables": ["prescriptions"]
+    },
+    {
+      "category": "lab_tests_basic",
+      "question": "How many lab tests have been ordered?",
+      "sql": "SELECT COUNT(*) AS total_lab_tests FROM lab_tests",
+      "tables": ["lab_tests"]
+    },
+    {
+      "category": "lab_tests_status",
+      "question": "Show lab tests grouped by status",
+      "sql": "SELECT status, COUNT(*) AS count FROM lab_tests GROUP BY status",
+      "tables": ["lab_tests"]
+    },
+    {
+      "category": "lab_tests_pending",
+      "question": "Show pending lab tests",
+      "sql": "SELECT lt.name, p.patient_name, ltm.test_name, lt.status FROM lab_tests lt JOIN patients p ON lt.patient = p.name JOIN lab_test_master ltm ON lt.lab_test_master = ltm.name WHERE lt.status IN ('Ordered', 'Sample Collected') ORDER BY lt.creation DESC LIMIT 100",
+      "tables": ["lab_tests", "patients", "lab_test_master"]
+    },
+    {
+      "category": "lab_tests_popular",
+      "question": "Most common lab tests",
+      "sql": "SELECT ltm.test_name, COUNT(lt.name) AS times_ordered FROM lab_tests lt JOIN lab_test_master ltm ON lt.lab_test_master = ltm.name GROUP BY ltm.name, ltm.test_name ORDER BY times_ordered DESC LIMIT 10",
+      "tables": ["lab_tests", "lab_test_master"]
+    },
+    {
+      "category": "encounters_basic",
+      "question": "How many encounters happened?",
+      "sql": "SELECT COUNT(*) AS total_encounters FROM encounters",
+      "tables": ["encounters"]
+    },
+    {
+      "category": "encounters_recent",
+      "question": "Recent encounters",
+      "sql": "SELECT e.name, p.patient_name, d.doctor_name, e.encounter_date FROM encounters e JOIN patients p ON e.patient = p.name JOIN doctors d ON e.doctor = d.name ORDER BY e.encounter_date DESC LIMIT 20",
+      "tables": ["encounters", "patients", "doctors"]
+    },
+    {
+      "category": "department_revenue",
+      "question": "Show revenue by department",
+      "sql": "SELECT dep.department_name, SUM(b.total_amount) AS revenue FROM billings b JOIN encounters e ON b.encounter = e.name JOIN doctors d ON e.doctor = d.name JOIN departments dep ON d.department = dep.name GROUP BY dep.name, dep.department_name ORDER BY revenue DESC",
+      "tables": ["billings", "encounters", "doctors", "departments"]
+    },
+    {
+      "category": "department_patients",
+      "question": "How many patients visited each department?",
+      "sql": "SELECT dep.department_name, COUNT(DISTINCT a.patient) AS unique_patients FROM appointments a JOIN doctors d ON a.doctor = d.name JOIN departments dep ON d.department = dep.name GROUP BY dep.name, dep.department_name ORDER BY unique_patients DESC",
+      "tables": ["appointments", "doctors", "departments"]
+    },
+    {
+      "category": "payments_basic",
+      "question": "Total payments collected",
+      "sql": "SELECT SUM(amount) AS total_payments, COUNT(*) AS payment_count FROM payment_history",
+      "tables": ["payment_history"]
+    },
+    {
+      "category": "payments_by_mode",
+      "question": "Show payments by payment method",
+      "sql": "SELECT payment_mode, SUM(amount) AS total, COUNT(*) AS count FROM payment_history GROUP BY payment_mode ORDER BY total DESC",
+      "tables": ["payment_history"]
+    },
+    {
+      "category": "revenue_monthly",
+      "question": "Monthly revenue trend",
+      "sql": "SELECT DATE_FORMAT(creation, '%Y-%m') AS month, SUM(total_amount) AS revenue FROM billings GROUP BY DATE_FORMAT(creation, '%Y-%m') ORDER BY month DESC LIMIT 12",
+      "tables": ["billings"]
+    },
+    {
+      "category": "revenue_daily",
+      "question": "Today's revenue",
+      "sql": "SELECT SUM(total_amount) AS today_revenue, COUNT(*) AS bill_count FROM billings WHERE DATE(creation) = CURDATE()",
+      "tables": ["billings"]
+    },
+    {
+      "category": "complex_joins",
+      "question": "Patients with unpaid bills and their doctors",
+      "sql": "SELECT DISTINCT p.patient_name, d.doctor_name, SUM(b.total_amount - b.amount_paid) AS outstanding FROM billings b JOIN patients p ON b.patient = p.name JOIN encounters e ON b.encounter = e.name JOIN doctors d ON e.doctor = d.name WHERE b.payment_status IN ('Unpaid', 'Partially Paid') GROUP BY p.name, p.patient_name, d.name, d.doctor_name ORDER BY outstanding DESC LIMIT 50",
+      "tables": ["billings", "patients", "encounters", "doctors"]
+    },
+    {
+      "category": "complex_analytics",
+      "question": "Doctors with their patient counts and total revenue",
+      "sql": "SELECT d.doctor_name, COUNT(DISTINCT a.patient) AS unique_patients, COUNT(a.name) AS total_appointments, COALESCE(SUM(b.total_amount), 0) AS revenue FROM doctors d LEFT JOIN appointments a ON a.doctor = d.name LEFT JOIN encounters e ON e.appointment = a.name LEFT JOIN billings b ON b.encounter = e.name GROUP BY d.name, d.doctor_name ORDER BY revenue DESC LIMIT 20",
+      "tables": ["doctors", "appointments", "encounters", "billings"]
+    },
+    {
+      "category": "no_data",
+      "question": "Doctors with no appointments",
+      "sql": "SELECT d.name, d.doctor_name, d.specialization FROM doctors d LEFT JOIN appointments a ON a.doctor = d.name WHERE a.name IS NULL LIMIT 50",
+      "tables": ["doctors", "appointments"]
+    },
+    {
+      "category": "no_data",
+      "question": "Patients with no appointments",
+      "sql": "SELECT p.name, p.patient_name FROM patients p LEFT JOIN appointments a ON a.patient = p.name WHERE a.name IS NULL LIMIT 50",
+      "tables": ["patients", "appointments"]
+    },
+    {
+      "category": "time_based",
+      "question": "Appointments this week",
+      "sql": "SELECT COUNT(*) AS this_week FROM appointments WHERE YEARWEEK(appointment_date, 1) = YEARWEEK(CURDATE(), 1)",
+      "tables": ["appointments"]
+    },
+    {
+      "category": "time_based",
+      "question": "Bills generated last month",
+      "sql": "SELECT COUNT(*) AS bill_count, SUM(total_amount) AS total FROM billings WHERE YEAR(creation) = YEAR(CURDATE() - INTERVAL 1 MONTH) AND MONTH(creation) = MONTH(CURDATE() - INTERVAL 1 MONTH)",
+      "tables": ["billings"]
+    },
+    {
+      "category": "ranking",
+      "question": "Highest billed patient",
+      "sql": "SELECT p.patient_name, SUM(b.total_amount) AS total_billed FROM billings b JOIN patients p ON b.patient = p.name GROUP BY p.name, p.patient_name ORDER BY total_billed DESC LIMIT 1",
+      "tables": ["billings", "patients"]
+    },
+    {
+      "category": "ranking",
+      "question": "Busiest department",
+      "sql": "SELECT dep.department_name, COUNT(a.name) AS appointment_count FROM appointments a JOIN doctors d ON a.doctor = d.name JOIN departments dep ON d.department = dep.name GROUP BY dep.name, dep.department_name ORDER BY appointment_count DESC LIMIT 1",
+      "tables": ["appointments", "doctors", "departments"]
+    }
+  ]
+}

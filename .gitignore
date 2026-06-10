@@ -1,0 +1,13 @@
+.DS_Store
+*.pyc
+*.egg-info
+*.swp
+tags
+node_modules
+__pycache__
+.wren/venv/
+.wren/venv-main/
+.wren/jaffle_shop_duckdb/
+.wren/hospital-home/
+codem/project_snapshot.tar.gz
+codem/project_snapshot.tar.gz

@@ -1,0 +1,139 @@
+relationships:
+- name: doctors_departments
+  models:
+  - doctors
+  - departments
+  join_type: MANY_TO_ONE
+  condition: doctors.department = departments.name
+- name: appointments_patients
+  models:
+  - appointments
+  - patients
+  join_type: MANY_TO_ONE
+  condition: appointments.patient = patients.name
+- name: appointments_doctors
+  models:
+  - appointments
+  - doctors
+  join_type: MANY_TO_ONE
+  condition: appointments.doctor = doctors.name
+- name: appointments_departments
+  models:
+  - appointments
+  - departments
+  join_type: MANY_TO_ONE
+  condition: appointments.department = departments.name
+- name: appointments_encounters
+  models:
+  - appointments
+  - encounters
+  join_type: ONE_TO_ONE
+  condition: appointments.encounter = encounters.name
+- name: encounters_patients
+  models:
+  - encounters
+  - patients
+  join_type: MANY_TO_ONE
+  condition: encounters.patient = patients.name
+- name: encounters_doctors
+  models:
+  - encounters
+  - doctors
+  join_type: MANY_TO_ONE
+  condition: encounters.doctor = doctors.name
+- name: encounters_appointments
+  models:
+  - encounters
+  - appointments
+  join_type: MANY_TO_ONE
+  condition: encounters.appointment = appointments.name
+- name: encounters_prescriptions
+  models:
+  - encounters
+  - prescriptions
+  join_type: ONE_TO_ONE
+  condition: encounters.prescription = prescriptions.name
+- name: encounters_billings
+  models:
+  - encounters
+  - billings
+  join_type: ONE_TO_ONE
+  condition: encounters.billing = billings.name
+- name: billings_patients
+  models:
+  - billings
+  - patients
+  join_type: MANY_TO_ONE
+  condition: billings.patient = patients.name
+- name: billings_encounters
+  models:
+  - billings
+  - encounters
+  join_type: MANY_TO_ONE
+  condition: billings.encounter = encounters.name
+- name: billings_appointments
+  models:
+  - billings
+  - appointments
+  join_type: MANY_TO_ONE
+  condition: billings.appointment = appointments.name
+- name: payment_history_billings
+  models:
+  - payment_history
+  - billings
+  join_type: MANY_TO_ONE
+  condition: payment_history.parent = billings.name
+- name: prescriptions_patients
+  models:
+  - prescriptions
+  - patients
+  join_type: MANY_TO_ONE
+  condition: prescriptions.patient = patients.name
+- name: prescriptions_doctors
+  models:
+  - prescriptions
+  - doctors
+  join_type: MANY_TO_ONE
+  condition: prescriptions.doctor = doctors.name
+- name: prescriptions_encounters
+  models:
+  - prescriptions
+  - encounters
+  join_type: MANY_TO_ONE
+  condition: prescriptions.encounter = encounters.name
+- name: prescription_items_prescriptions
+  models:
+  - prescription_items
+  - prescriptions
+  join_type: MANY_TO_ONE
+  condition: prescription_items.parent = prescriptions.name
+- name: prescription_items_medicines
+  models:
+  - prescription_items
+  - medicine_master
+  join_type: MANY_TO_ONE
+  condition: prescription_items.medicine = medicine_master.name
+- name: lab_tests_patients
+  models:
+  - lab_tests
+  - patients
+  join_type: MANY_TO_ONE
+  condition: lab_tests.patient = patients.name
+- name: lab_tests_doctors
+  models:
+  - lab_tests
+  - doctors
+  join_type: MANY_TO_ONE
+  condition: lab_tests.doctor = doctors.name
+- name: lab_tests_encounters
+  models:
+  - lab_tests
+  - encounters
+  join_type: MANY_TO_ONE
+  condition: lab_tests.encounter = encounters.name
+- name: lab_tests_catalog
+  models:
+  - lab_tests
+  - lab_test_master
+  join_type: MANY_TO_ONE
+  condition: lab_tests.test_name = lab_test_master.name

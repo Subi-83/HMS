@@ -1,0 +1,506 @@
+"""
+AI Assistant API — Natural-language → SQL → results.
+
+Uses Ollama Cloud (gemma4:31b-cloud) running on the user's
+locally-installed Ollama daemon at http://localhost:11434.
+
+Phase 1 of the AI Assistant feature. Backend only — no UI yet.
+Test from a shell via:
+    bench --site hospital.local execute \
+        hospital_management.api.ai_assistant._test_local
+
+Or via the whitelisted API endpoint:
+    /api/method/hospital_management.api.ai_assistant.ask?question=...
+"""
+
+import json
+import re
+import time
+from datetime import date
+
+import frappe
+import requests
+
+
+# ──────────────────────────────────────────────────────────────────
+# Configuration
+# ──────────────────────────────────────────────────────────────────
+
+OLLAMA_URL = "http://localhost:11434/api/generate"
+OLLAMA_MODEL = "gemma4:31b-cloud"
+OLLAMA_TIMEOUT_SECONDS = 60
+
+DAILY_QUOTA_PER_USER = 200
+
+# Roles allowed to use the AI Assistant
+ADMIN_ROLES = {"System Manager", "Hospital Admin", "Administrator"}
+
+# Whitelist of tables the AI is allowed to query.
+# Anything outside this list → query is rejected.
+ALLOWED_TABLES = {
+    "tabPatient",
+    "tabDoctor",
+    "tabAppointment",
+    "tabEncounter",
+    "tabPrescription",
+    "tabPrescription Item",
+    "tabLab Test",
+    "tabLab Test Master",
+    "tabBilling",
+    "tabDepartment",
+    "tabMedicine Master",
+}
+
+# SQL keywords we absolutely refuse to allow (defence-in-depth).
+FORBIDDEN_SQL_KEYWORDS = [
+    r"\bINSERT\b",
+    r"\bUPDATE\b",
+    r"\bDELETE\b",
+    r"\bDROP\b",
+    r"\bTRUNCATE\b",
+    r"\bALTER\b",
+    r"\bCREATE\b",
+    r"\bRENAME\b",
+    r"\bREPLACE\b",
+    r"\bGRANT\b",
+    r"\bREVOKE\b",
+    r"\bLOAD\b",
+    r"\bHANDLER\b",
+    r"\bCALL\b",
+    r"\bLOCK\b",
+    r"\bUNLOCK\b",
+    r"\bSET\s+",
+    r"--",
+    r"/\*",
+    r"\*/",
+    r"\binto\s+outfile\b",
+    r"\binto\s+dumpfile\b",
+    r"\binformation_schema\b",
+    r"\bmysql\.",
+    r"\bperformance_schema\b",
+    r"\bsys\.",
+]
+
+
+# ──────────────────────────────────────────────────────────────────
+# Permission / quota helpers
+# ──────────────────────────────────────────────────────────────────
+
+def _is_admin(user):
+    """True if the user has any role in ADMIN_ROLES."""
+    if not user or user == "Guest":
+        return False
+    roles = set(frappe.get_roles(user))
+    return bool(ADMIN_ROLES & roles)
+
+
+def _quota_key(user, today=None):
+    """Cache key for today's question count."""
+    d = (today or date.today()).isoformat()
+    return f"ai_assistant_quota::{user}::{d}"
+
+
+def _get_quota_used(user):
+    raw = frappe.cache().get_value(_quota_key(user)) or 0
+    try:
+        return int(raw)
+    except (ValueError, TypeError):
+        return 0
+
+
+def _increment_quota(user):
+    used = _get_quota_used(user) + 1
+    # Cache for 36h so it survives until tomorrow regardless of run time
+    frappe.cache().set_value(_quota_key(user), used, expires_in_sec=36 * 3600)
+    return used
+
+
+# ──────────────────────────────────────────────────────────────────
+# Schema introspection (sent to the LLM as part of the prompt)
+# ──────────────────────────────────────────────────────────────────
+
+def _get_schema_snippet():
+    """
+    Returns a compact text description of the whitelisted tables and
+    their columns. This goes into the LLM prompt so it knows what
+    columns are available.
+    """
+    lines = []
+    for table in sorted(ALLOWED_TABLES):
+        # Check the table exists first to avoid Frappe's noisy stack trace
+        # on missing tables.
+        exists = frappe.db.sql(
+            "SELECT 1 FROM information_schema.tables "
+            "WHERE table_schema = DATABASE() AND table_name = %s LIMIT 1",
+            (table,),
+        )
+        if not exists:
+            continue
+        try:
+            cols = frappe.db.sql(
+                f"SHOW COLUMNS FROM `{table}`", as_dict=True
+            )
+            col_names = [c["Field"] for c in cols if not c["Field"].startswith("_")]
+            lines.append(f"- {table}({', '.join(col_names)})")
+        except Exception:
+            continue
+    return "\n".join(lines)
+
+
+# ──────────────────────────────────────────────────────────────────
+# Prompt assembly
+# ──────────────────────────────────────────────────────────────────
+
+SYSTEM_PROMPT_TEMPLATE = """You are a SQL generator for a hospital management database (MariaDB).
+
+You will receive a natural-language question from an administrator and must
+respond with ONE valid MariaDB SELECT statement that answers it.
+
+STRICT RULES — failing any of these will cause your response to be REJECTED:
+1. Output ONLY raw SQL. No prose, no markdown, no code fences, no comments.
+2. The SQL must start with SELECT (or WITH ... SELECT). No INSERT/UPDATE/DELETE/DROP/etc.
+3. ONLY query these tables (table names are case-sensitive):
+{tables}
+4. Always use backticks for table names: `tabPatient`, not tabPatient or "tabPatient".
+5. Add LIMIT 1000 to your query unless the user explicitly asks for a single count/sum/avg.
+6. Use today's date as: CURDATE()
+7. If a question is ambiguous, make a reasonable default and answer.
+
+DATABASE SCHEMA (only these columns exist):
+{schema}
+
+USEFUL JOINS:
+- Patient names live in `tabPatient`.patient_name
+- Doctor names live in `tabDoctor`.doctor_name (linked via `tabAppointment`.doctor = `tabDoctor`.name)
+- Appointment status values: 'Scheduled', 'Completed', 'Cancelled', 'No Show'
+- Encounter status values: 'Open', 'Completed'
+- Bill payment_status values: 'Paid', 'Partial Payment', 'Unpaid'
+- Lab test status values: 'Pending', 'Completed', 'Cancelled'
+
+Now generate the SQL for the following question."""
+
+
+def _build_prompt(question):
+    schema = _get_schema_snippet()
+    tables_list = "\n".join(f"   - {t}" for t in sorted(ALLOWED_TABLES))
+    system = SYSTEM_PROMPT_TEMPLATE.format(tables=tables_list, schema=schema)
+    return f"{system}\n\nQUESTION: {question.strip()}\n\nSQL:"
+
+
+# ──────────────────────────────────────────────────────────────────
+# LLM call (Ollama HTTP)
+# ──────────────────────────────────────────────────────────────────
+
+def _call_ollama(prompt):
+    """
+    Posts the prompt to local Ollama and returns the raw response text.
+    Raises on HTTP / network / timeout errors.
+    """
+    payload = {
+        "model": OLLAMA_MODEL,
+        "prompt": prompt,
+        "stream": False,
+        "options": {
+            "temperature": 0.1,   # keep output deterministic
+            "top_p": 0.9,
+            "num_predict": 512,   # SQL queries shouldn't be longer than this
+        },
+    }
+    resp = requests.post(OLLAMA_URL, json=payload, timeout=OLLAMA_TIMEOUT_SECONDS)
+    resp.raise_for_status()
+    data = resp.json()
+    text = data.get("response", "") or ""
+    if not text.strip():
+        raise RuntimeError(
+            f"Ollama returned an empty response. Raw payload: {data}"
+        )
+    return text.strip()
+
+
+# ──────────────────────────────────────────────────────────────────
+# SQL sanitisation & validation
+# ──────────────────────────────────────────────────────────────────
+
+def _clean_sql_from_llm(raw):
+    """
+    The LLM sometimes wraps SQL in markdown fences or adds a prefix
+    like 'Here is the SQL:'. Strip all of that.
+    """
+    text = raw.strip()
+
+    # Strip markdown code fences ```sql ... ```
+    if text.startswith("```"):
+        # Remove the opening fence with optional language tag
+        text = re.sub(r"^```[a-zA-Z]*\s*\n?", "", text)
+        # Remove trailing fence
+        text = re.sub(r"\n?```\s*$", "", text)
+
+    # Remove common chatty prefixes
+    for prefix in ("SQL:", "Query:", "Answer:"):
+        if text.upper().startswith(prefix.upper()):
+            text = text[len(prefix):].strip()
+
+    # Remove trailing semicolons and surrounding whitespace
+    text = text.strip().rstrip(";").strip()
+    return text
+
+
+def _validate_sql(sql):
+    """
+    Returns (is_safe, error_message_or_None).
+    Applies multiple defence-in-depth checks.
+    """
+    if not sql:
+        return False, "Empty SQL"
+
+    upper = sql.upper().strip()
+
+    # Must start with SELECT (or WITH for CTEs)
+    if not (upper.startswith("SELECT") or upper.startswith("WITH")):
+        return False, "Only SELECT queries are allowed"
+
+    # Reject statement chaining: anything after a semicolon
+    # (we already stripped trailing ; in _clean_sql_from_llm)
+    if ";" in sql:
+        return False, "Statement chaining (;) is not allowed"
+
+    # Reject all forbidden keywords
+    for pat in FORBIDDEN_SQL_KEYWORDS:
+        if re.search(pat, sql, re.IGNORECASE):
+            return False, f"Query contains forbidden token: {pat}"
+
+    # Tables referenced must be a subset of ALLOWED_TABLES
+    referenced = set(re.findall(r"`(tab[^`]+)`", sql))
+    if not referenced:
+        # No backtick-quoted tables. Try a looser match.
+        referenced = set(re.findall(r"\b(tab[A-Za-z _]+?)\b", sql))
+    unknown = referenced - ALLOWED_TABLES
+    if unknown:
+        return False, f"Query references disallowed table(s): {sorted(unknown)}"
+
+    return True, None
+
+
+def _inject_limit(sql, default_limit=1000):
+    """If the SQL has no LIMIT clause, append one."""
+    if re.search(r"\bLIMIT\b\s+\d+", sql, re.IGNORECASE):
+        return sql
+    # If query has aggregates with no GROUP BY, a LIMIT isn't really needed
+    # but it doesn't hurt — keep behaviour simple and always inject.
+    return f"{sql} LIMIT {default_limit}"
+
+
+# ──────────────────────────────────────────────────────────────────
+# Result shaping
+# ──────────────────────────────────────────────────────────────────
+
+def _serialize_rows(columns, rows):
+    """
+    Convert raw rows from frappe.db.sql into JSON-safe primitives.
+    Handles Decimal, date, datetime, timedelta automatically via str().
+    """
+    out = []
+    for row in rows:
+        record = {}
+        for col, val in zip(columns, row):
+            if val is None:
+                record[col] = None
+            elif isinstance(val, (int, float, bool, str)):
+                record[col] = val
+            else:
+                record[col] = str(val)
+        out.append(record)
+    return out
+
+
+# ──────────────────────────────────────────────────────────────────
+# Public endpoint
+# ──────────────────────────────────────────────────────────────────
+
+@frappe.whitelist()
+def ask(question=None):
+    """
+    Main endpoint — natural-language question → SQL → results.
+
+    POST/GET /api/method/hospital_management.api.ai_assistant.ask
+        ?question=How many patients are there?
+    """
+    started = time.time()
+    user = frappe.session.user
+
+    # 1. Auth
+    if not _is_admin(user):
+        return {
+            "success": False,
+            "error": "Access denied. AI Assistant is admin-only.",
+        }
+
+    # 2. Input
+    question = (question or "").strip()
+    if not question:
+        return {"success": False, "error": "Question is required."}
+    if len(question) > 1000:
+        return {
+            "success": False,
+            "error": "Question is too long (max 1000 characters).",
+        }
+
+    # 3. Quota
+    used = _get_quota_used(user)
+    if used >= DAILY_QUOTA_PER_USER:
+        return {
+            "success": False,
+            "error": (
+                f"Daily quota of {DAILY_QUOTA_PER_USER} questions reached. "
+                f"Try again tomorrow."
+            ),
+            "quota_used": used,
+            "quota_limit": DAILY_QUOTA_PER_USER,
+        }
+
+    # 4. LLM call
+    try:
+        prompt = _build_prompt(question)
+        llm_started = time.time()
+        raw_response = _call_ollama(prompt)
+        llm_ms = int((time.time() - llm_started) * 1000)
+    except requests.Timeout:
+        return {
+            "success": False,
+            "error": f"LLM timed out after {OLLAMA_TIMEOUT_SECONDS}s.",
+        }
+    except requests.ConnectionError:
+        return {
+            "success": False,
+            "error": (
+                "Could not reach Ollama at http://localhost:11434. "
+                "Is `ollama serve` running?"
+            ),
+        }
+    except Exception as e:
+        frappe.log_error(frappe.get_traceback(), "AI Assistant Ollama Error")
+        return {"success": False, "error": f"LLM error: {e}"}
+
+    sql = _clean_sql_from_llm(raw_response)
+
+    # 5. Safety validation
+    is_safe, err = _validate_sql(sql)
+    if not is_safe:
+        return {
+            "success": False,
+            "error": f"Generated SQL rejected by safety check: {err}",
+            "sql": sql,
+            "raw_response": raw_response,
+            "model": OLLAMA_MODEL,
+        }
+
+    sql_with_limit = _inject_limit(sql)
+
+    # 6. Execute
+    try:
+        exec_started = time.time()
+        result = frappe.db.sql(sql_with_limit)
+        exec_ms = int((time.time() - exec_started) * 1000)
+        # Re-execute as_dict=False is the default (returns tuples).
+        # We need column names — get them with a quick describe.
+        columns = []
+        if result:
+            cur_rows = frappe.db.sql(sql_with_limit, as_dict=True)
+            if cur_rows:
+                columns = list(cur_rows[0].keys())
+                rows_serialised = [
+                    {
+                        k: (v if isinstance(v, (int, float, bool, str)) or v is None else str(v))
+                        for k, v in r.items()
+                    }
+                    for r in cur_rows
+                ]
+            else:
+                rows_serialised = []
+        else:
+            rows_serialised = []
+    except Exception as e:
+        frappe.log_error(frappe.get_traceback(), "AI Assistant SQL Exec Error")
+        return {
+            "success": False,
+            "error": f"SQL execution failed: {e}",
+            "sql": sql_with_limit,
+            "model": OLLAMA_MODEL,
+        }
+
+    # 7. Bookkeeping
+    _increment_quota(user)
+    total_ms = int((time.time() - started) * 1000)
+
+    return {
+        "success": True,
+        "question": question,
+        "sql": sql_with_limit,
+        "columns": columns,
+        "rows": rows_serialised,
+        "row_count": len(rows_serialised),
+        "model": OLLAMA_MODEL,
+        "timing_ms": {
+            "llm": llm_ms,
+            "sql_exec": exec_ms,
+            "total": total_ms,
+        },
+        "quota_used": used + 1,
+        "quota_limit": DAILY_QUOTA_PER_USER,
+    }
+
+
+# ──────────────────────────────────────────────────────────────────
+# Health-check endpoint (no auth, just ping Ollama)
+# ──────────────────────────────────────────────────────────────────
+
+@frappe.whitelist()
+def health():
+    """Quick check that the LLM is reachable. Admin-only."""
+    user = frappe.session.user
+    if not _is_admin(user):
+        return {"success": False, "error": "Admin only."}
+    try:
+        r = requests.get("http://localhost:11434/api/tags", timeout=5)
+        r.raise_for_status()
+        models = [m.get("name") for m in r.json().get("models", [])]
+        return {
+            "success": True,
+            "ollama_reachable": True,
+            "configured_model": OLLAMA_MODEL,
+            "model_available": OLLAMA_MODEL in models,
+            "available_models": models,
+        }
+    except Exception as e:
+        return {
+            "success": False,
+            "ollama_reachable": False,
+            "error": str(e),
+        }
+
+
+# ──────────────────────────────────────────────────────────────────
+# Local test helper — call from bench execute
+# ──────────────────────────────────────────────────────────────────
+
+def _test_local():
+    """
+    For dev testing. Run with:
+        bench --site hospital.local execute \
+            hospital_management.api.ai_assistant._test_local
+    """
+    # Spoof an admin user for local testing
+    frappe.set_user("Administrator")
+
+    sample_questions = [
+        "How many patients are there in total?",
+        "How many appointments are scheduled today?",
+        "List the top 3 doctors by number of appointments.",
+    ]
+
+    for q in sample_questions:
+        print("\n" + "=" * 70)
+        print(f"❓ Q: {q}")
+        print("=" * 70)
+        result = ask(question=q)
+        print(json.dumps(result, indent=2, default=str))

@@ -1,0 +1,258 @@
+"""
+AI Assistant API — Natural Language → SQL → Results
+Schema loaded ONCE from .wren/schema-cache.txt (never re-fetched)
+Uses Ollama gemma4:31b-cloud directly.
+"""
+
+import re
+import time
+from datetime import date
+
+import frappe
+import requests
+
+# ── Config ────────────────────────────────────────────────────────
+OLLAMA_URL        = "http://localhost:11434/api/generate"
+OLLAMA_MODEL      = "gemma4:31b-cloud"
+OLLAMA_TIMEOUT    = 60
+DAILY_QUOTA       = 200
+ADMIN_ROLES       = {"System Manager", "Hospital Admin", "Administrator"}
+SCHEMA_CACHE_PATH = "/home/rohit/frappe-bench/apps/hospital_management/.wren/schema-cache.txt"
+
+# ── Schema (loaded once at module import) ─────────────────────────
+def _load_schema():
+    try:
+        with open(SCHEMA_CACHE_PATH) as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return ""
+
+_SCHEMA = _load_schema()
+
+# ── Auth & Quota ──────────────────────────────────────────────────
+def _is_admin(user):
+    if not user or user == "Guest":
+        return False
+    return bool(ADMIN_ROLES & set(frappe.get_roles(user)))
+
+def _quota_key(user):
+    return f"ai_assistant_quota::{user}::{date.today().isoformat()}"
+
+def _get_quota(user):
+    try:
+        return int(frappe.cache().get_value(_quota_key(user)) or 0)
+    except (ValueError, TypeError):
+        return 0
+
+def _increment_quota(user):
+    used = _get_quota(user) + 1
+    frappe.cache().set_value(_quota_key(user), used, expires_in_sec=36 * 3600)
+    return used
+
+# ── Prompt ────────────────────────────────────────────────────────
+def _build_prompt(question):
+    return f"""You are an expert MySQL analyst for a hospital management system using Frappe ERP.
+Generate ONE valid MySQL SELECT statement answering the question below.
+
+{_SCHEMA}
+
+═══ STRICT RULES ═══
+1. Table names MUST use exact Frappe tab-prefix format with backticks:
+   `tabDoctor`, `tabPatient`, `tabAppointment`, `tabBilling`,
+   `tabDepartment`, `tabEncounter`, `tabLab Test`, `tabLab Test Master`,
+   `tabMedicine Master`, `tabPrescription`, `tabPrescription Item`,
+   `tabPayment History`
+
+2. ONLY use column names listed in COLUMN REFERENCE above
+3. Output a SINGLE LINE — no semicolon, no markdown, no explanation
+4. Proper JOIN: JOIN `tabX` alias ON alias.col = alias.col
+5. For name searches use LIKE '%value%' not exact =
+6. Add LIMIT 100 unless query uses COUNT/SUM/AVG/MIN/MAX
+
+═══ GOOD EXAMPLE ═══
+SELECT d.doctor_name, COUNT(a.name) AS total FROM `tabDoctor` d JOIN `tabAppointment` a ON a.doctor = d.name GROUP BY d.name, d.doctor_name ORDER BY total DESC LIMIT 5
+
+═══ QUESTION ═══
+{question}
+
+SQL:"""
+
+def _build_fix_prompt(question, failed_sql, error):
+    return f"""Fix this broken MySQL SELECT. Output ONLY the corrected SQL — single line, no semicolon, no markdown.
+
+QUESTION: {question}
+FAILED SQL: {failed_sql}
+ERROR: {error}
+
+RULES:
+- Table names MUST use backtick tab-prefix: `tabDoctor`, `tabAppointment`, etc.
+- ONLY use columns from this schema:
+{_SCHEMA}
+
+SQL:"""
+
+# ── Ollama call ───────────────────────────────────────────────────
+def _ask_ollama(prompt):
+    resp = requests.post(OLLAMA_URL, json={
+        "model": OLLAMA_MODEL,
+        "prompt": prompt,
+        "stream": False,
+        "options": {"temperature": 0.1, "num_predict": 512},
+    }, timeout=OLLAMA_TIMEOUT)
+    resp.raise_for_status()
+    return (resp.json().get("response") or "").strip()
+
+# ── SQL cleanup ───────────────────────────────────────────────────
+def _clean_sql(raw):
+    text = raw
+    # Remove markdown fences
+    text = re.sub(r"```sql", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"```", "", text)
+    # Remove thinking blocks
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    # Extract first SELECT/WITH line onwards
+    lines = text.splitlines()
+    sql_lines = []
+    found = False
+    for line in lines:
+        if not found and re.match(r"^\s*(SELECT|WITH)\b", line, re.IGNORECASE):
+            found = True
+        if found:
+            sql_lines.append(line)
+    text = " ".join(sql_lines)
+    # Normalize whitespace
+    text = re.sub(r"\s+", " ", text).strip()
+    # Remove trailing semicolon
+    text = text.rstrip(";").strip()
+    return text
+
+# ── Safety check ─────────────────────────────────────────────────
+FORBIDDEN = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|DROP|TRUNCATE|ALTER|CREATE|REPLACE|GRANT|REVOKE)\b",
+    re.IGNORECASE
+)
+
+def _validate(sql):
+    if not sql:
+        return False, "Empty SQL"
+    if not re.match(r"^\s*(SELECT|WITH)\b", sql, re.IGNORECASE):
+        return False, "Only SELECT queries allowed"
+    if ";" in sql:
+        return False, "Statement chaining not allowed"
+    if FORBIDDEN.search(sql):
+        return False, "Forbidden SQL keyword detected"
+    return True, None
+
+# ── Execute & serialize ───────────────────────────────────────────
+def _execute(sql):
+    rows = frappe.db.sql(sql, as_dict=True)
+    columns = list(rows[0].keys()) if rows else []
+    serialized = [
+        {k: (v if isinstance(v, (int, float, bool, str)) or v is None else str(v))
+         for k, v in row.items()}
+        for row in rows
+    ]
+    return columns, serialized
+
+# ── Main endpoint ─────────────────────────────────────────────────
+@frappe.whitelist()
+def ask(question=None):
+    started = time.time()
+    user = frappe.session.user
+
+    # Auth
+    if not _is_admin(user):
+        return {"success": False, "error": "Access denied. AI Assistant is admin-only."}
+
+    # Input
+    question = (question or "").strip()
+    if not question:
+        return {"success": False, "error": "Question is required."}
+    if len(question) > 1000:
+        return {"success": False, "error": "Question too long (max 1000 chars)."}
+
+    # Schema check
+    if not _SCHEMA:
+        return {"success": False, "error": "Schema cache missing. Run .wren/build-schema-cache.sh first."}
+
+    # Quota
+    used = _get_quota(user)
+    if used >= DAILY_QUOTA:
+        return {"success": False, "error": f"Daily quota of {DAILY_QUOTA} reached.",
+                "quota_used": used, "quota_limit": DAILY_QUOTA}
+
+    # Ask Ollama
+    try:
+        t0 = time.time()
+        raw = _ask_ollama(_build_prompt(question))
+        llm_ms = int((time.time() - t0) * 1000)
+    except requests.Timeout:
+        return {"success": False, "error": f"Ollama timed out after {OLLAMA_TIMEOUT}s."}
+    except requests.ConnectionError:
+        return {"success": False, "error": "Cannot reach Ollama at localhost:11434."}
+    except Exception as e:
+        frappe.log_error(frappe.get_traceback(), "AI Assistant Ollama Error")
+        return {"success": False, "error": f"LLM error: {e}"}
+
+    sql = _clean_sql(raw)
+
+    # Validate
+    ok, err = _validate(sql)
+    if not ok:
+        return {"success": False, "error": f"Safety check failed: {err}", "sql": sql}
+
+    # Execute with 1 auto-retry
+    for attempt in range(2):
+        try:
+            t0 = time.time()
+            columns, rows = _execute(sql)
+            exec_ms = int((time.time() - t0) * 1000)
+            break
+        except Exception as e:
+            if attempt == 0:
+                # Ask Ollama to fix it
+                try:
+                    raw = _ask_ollama(_build_fix_prompt(question, sql, str(e)))
+                    sql = _clean_sql(raw)
+                    ok, err = _validate(sql)
+                    if not ok:
+                        return {"success": False, "error": f"Fixed SQL failed safety: {err}", "sql": sql}
+                except Exception as fix_err:
+                    return {"success": False, "error": f"Fix attempt failed: {fix_err}"}
+            else:
+                frappe.log_error(frappe.get_traceback(), "AI Assistant SQL Error")
+                return {"success": False, "error": f"SQL execution failed: {e}", "sql": sql}
+
+    _increment_quota(user)
+
+    return {
+        "success": True,
+        "question": question,
+        "sql": sql,
+        "columns": columns,
+        "rows": rows,
+        "row_count": len(rows),
+        "model": OLLAMA_MODEL,
+        "timing_ms": {"llm": llm_ms, "sql_exec": exec_ms, "total": int((time.time() - started) * 1000)},
+        "quota_used": used + 1,
+        "quota_limit": DAILY_QUOTA,
+    }
+
+# ── Health check ──────────────────────────────────────────────────
+@frappe.whitelist()
+def health():
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    try:
+        r = requests.get("http://localhost:11434/api/tags", timeout=5)
+        models = [m.get("name") for m in r.json().get("models", [])]
+        return {
+            "success": True,
+            "ollama_reachable": True,
+            "model": OLLAMA_MODEL,
+            "model_available": OLLAMA_MODEL in models,
+            "schema_loaded": bool(_SCHEMA),
+            "schema_lines": _SCHEMA.count("\n"),
+        }
+    except Exception as e:
+        return {"success": False, "ollama_reachable": False, "error": str(e)}

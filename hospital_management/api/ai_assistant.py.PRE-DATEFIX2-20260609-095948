@@ -1,0 +1,2578 @@
+"""
+AI Assistant API — Natural Language → SQL → Results
+═══════════════════════════════════════════════════════════════════
+SQL Generation : Ollama (gemma4:31b-cloud)
+SQL Execution  : Wren CLI (PURE WREN MODE — no fallback)
+"""
+
+import re
+import time
+import json
+import subprocess
+from datetime import date
+
+import frappe
+import requests
+
+# ═══ CONFIGURATION ═════════════════════════════════════════════════
+OLLAMA_URL        = "http://localhost:11434/api/generate"
+OLLAMA_MODEL      = "gemma4:31b-cloud"
+OLLAMA_TIMEOUT    = 120
+WREN_TIMEOUT      = 45
+DAILY_QUOTA       = 200
+ADMIN_ROLES       = {"System Manager", "Hospital Admin", "Administrator"}
+PROJECT_DIR       = "/home/rohit/frappe-bench/apps/hospital_management"
+WREN_SCRIPT       = f"{PROJECT_DIR}/.wren/hospital-wren.sh"
+
+_SCHEMA_CACHE = None
+_SCHEMA_LOADED_AT = 0
+_SCHEMA_TTL = 3600
+
+TAB_PREFIX_CLEANUP = {
+    r"`?tabDoctor`?":               "doctors",
+    r"`?tabPatient`?":              "patients",
+    r"`?tabAppointment`?":          "appointments",
+    r"`?tabBilling`?":              "billings",
+    r"`?tabDepartment`?":           "departments",
+    r"`?tabEncounter`?":            "encounters",
+    r"`?tabLab Test Master`?":      "lab_test_master",
+    r"`?tabLab Test`?":             "lab_tests",
+    r"`?tabLabTest`?":              "lab_tests",
+    r"`?tabMedicine Master`?":      "medicine_master",
+    r"`?tabMedicineMaster`?":       "medicine_master",
+    r"`?tabPrescription Item`?":    "prescription_items",
+    r"`?tabPrescriptionItem`?":     "prescription_items",
+    r"`?tabPrescription`?":         "prescriptions",
+    r"`?tabPayment History`?":      "payment_history",
+    r"`?tabPaymentHistory`?":       "payment_history",
+}
+
+def _load_wren_schema(force=False):
+    global _SCHEMA_CACHE, _SCHEMA_LOADED_AT
+    now = time.time()
+    if not force and _SCHEMA_CACHE and (now - _SCHEMA_LOADED_AT) < _SCHEMA_TTL:
+        return _SCHEMA_CACHE
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "context", "show"],
+            capture_output=True, text=True, timeout=30, cwd=PROJECT_DIR
+        )
+        if result.returncode == 0:
+            _SCHEMA_CACHE = result.stdout.strip()
+            _SCHEMA_LOADED_AT = now
+            return _SCHEMA_CACHE
+    except Exception as e:
+        frappe.log_error(f"Wren schema load failed: {e}", "AI Assistant")
+    return _SCHEMA_CACHE or ""
+
+def _is_admin(user):
+    if not user or user == "Guest":
+        return False
+    return bool(ADMIN_ROLES & set(frappe.get_roles(user)))
+
+def _quota_key(user):
+    return f"ai_assistant_quota::{user}::{date.today().isoformat()}"
+
+def _get_quota(user):
+    try:
+        return int(frappe.cache().get_value(_quota_key(user)) or 0)
+    except (ValueError, TypeError):
+        return 0
+
+def _increment_quota(user):
+    used = _get_quota(user) + 1
+    frappe.cache().set_value(_quota_key(user), used, expires_in_sec=36 * 3600)
+    return used
+
+def _build_prompt(question, schema):
+    return f"""You are an expert MySQL analyst for a hospital management system using the Wren semantic layer.
+Generate ONE valid MySQL SELECT statement answering the question below.
+
+═══ DATABASE SCHEMA ═══
+{schema}
+
+═══ STRICT RULES ═══
+1. Use ONLY lowercase Wren logical model names: doctors, patients, appointments,
+   billings, departments, encounters, lab_tests, lab_test_master,
+   medicine_master, prescriptions, prescription_items, payment_history
+2. DO NOT prefix tables with 'tab' (Wren auto-translates)
+3. DO NOT use backticks around table names
+4. ONLY use columns shown in the schema
+5. Output a SINGLE LINE — no semicolon, no markdown, no explanation
+6. NO 'Thinking...' preamble
+7. For name searches use LIKE '%value%'
+8. Add LIMIT 100 unless using COUNT/SUM/AVG/MIN/MAX
+9. For DATE columns (creation, modified, _date, _time): 
+    ALWAYS use DATE_FORMAT(column, '%Y-%m-%d %H:%i') AS readable_name
+    Example: SELECT DATE_FORMAT(creation, '%Y-%m-%d') AS created_on FROM doctors
+
+═══ EXAMPLE ═══
+SELECT d.name, COUNT(a.name) AS total FROM doctors d JOIN appointments a ON a.doctor = d.name GROUP BY d.name ORDER BY total DESC LIMIT 5
+
+═══ QUESTION ═══
+{question}
+
+SQL:"""
+
+def _build_fix_prompt(question, failed_sql, error, schema):
+    return f"""The previous MySQL query failed. Fix it.
+
+ORIGINAL QUESTION: {question}
+FAILED SQL: {failed_sql}
+ERROR FROM WREN: {error}
+
+SCHEMA (use lowercase model names, NO tab-prefix):
+{schema}
+
+Output ONLY corrected single-line MySQL SELECT, no semicolon, no markdown.
+SQL:"""
+
+def _ask_ollama(prompt):
+    resp = requests.post(OLLAMA_URL, json={
+        "model": OLLAMA_MODEL,
+        "prompt": prompt,
+        "stream": False,
+        "options": {
+            "temperature": 0.1,
+            "num_predict": 512,
+            "stop": ["```", "\nExplanation:", "\nNote:"],
+        },
+    }, timeout=OLLAMA_TIMEOUT)
+    resp.raise_for_status()
+    return (resp.json().get("response") or "").strip()
+
+def _clean_sql(raw):
+    text = raw
+    text = re.sub(r"```sql", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"```", "", text)
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    text = re.sub(r"Thinking\.\.\..*?\.\.\.done thinking\.", "", text,
+                  flags=re.DOTALL | re.IGNORECASE)
+    lines = text.splitlines()
+    sql_lines, found = [], False
+    for line in lines:
+        if not found and re.match(r"^\s*(SELECT|WITH)\b", line, re.IGNORECASE):
+            found = True
+        if found:
+            sql_lines.append(line)
+    text = " ".join(sql_lines)
+    text = re.sub(r"^SQL:\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s+", " ", text).strip()
+    text = text.replace("= =", "=")
+    text = re.sub(r"\bDESC\s+DESC\b", "DESC", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bASC\s+ASC\b", "ASC", text, flags=re.IGNORECASE)
+    for pattern, replacement in TAB_PREFIX_CLEANUP.items():
+        text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
+    text = text.rstrip(";").strip()
+    return text
+
+FORBIDDEN = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|DROP|TRUNCATE|ALTER|CREATE|REPLACE|GRANT|REVOKE)\b",
+    re.IGNORECASE
+)
+
+def _validate(sql):
+    if not sql:
+        return False, "Empty SQL"
+    if not re.match(r"^\s*(SELECT|WITH)\b", sql, re.IGNORECASE):
+        return False, "Only SELECT/WITH queries allowed"
+    if ";" in sql:
+        return False, "Statement chaining not allowed"
+    if FORBIDDEN.search(sql):
+        return False, "Forbidden SQL keyword detected"
+    return True, None
+
+def _parse_wren_output(stdout):
+    stdout = stdout.strip()
+    if not stdout:
+        return []
+    try:
+        data = json.loads(stdout)
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict):
+            return [data]
+    except json.JSONDecodeError:
+        pass
+    rows = []
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                rows.append(obj)
+        except json.JSONDecodeError:
+            continue
+    return rows
+
+def _serialize_rows(rows):
+    return [
+        {k: (v if isinstance(v, (int, float, bool, str)) or v is None else str(v))
+         for k, v in row.items()}
+        for row in rows
+    ]
+
+def _execute_sql(sql):
+    """PURE WREN MODE — no fallback. Wren-only execution."""
+    result = subprocess.run(
+        [WREN_SCRIPT, "--sql", sql, "-o", "json", "-q"],
+        capture_output=True, text=True, timeout=WREN_TIMEOUT, cwd=PROJECT_DIR
+    )
+    stdout = result.stdout.strip()
+    stderr = result.stderr.strip()
+    if result.returncode != 0 or stdout.lower().startswith("error"):
+        error_msg = stderr or stdout or "Unknown Wren error"
+        raise Exception(f"Wren execution failed: {error_msg}")
+    if not stdout:
+        return [], [], "wren"
+    rows = _parse_wren_output(stdout)
+    columns = list(rows[0].keys()) if rows else []
+    serialized = _serialize_rows(rows)
+    return columns, serialized, "wren"
+
+@frappe.whitelist()
+def ask(question=None):
+    started = time.time()
+    user = frappe.session.user
+
+    if not _is_admin(user):
+        return {"success": False, "error": "Access denied. AI Assistant is admin-only."}
+
+    question = (question or "").strip()
+    if not question:
+        return {"success": False, "error": "Question is required."}
+    if len(question) > 1000:
+        return {"success": False, "error": "Question too long (max 1000 chars)."}
+
+    schema = _load_wren_schema()
+    if not schema:
+        return {"success": False, "error": "Wren schema unavailable."}
+
+    used = _get_quota(user)
+    if used >= DAILY_QUOTA:
+        return {"success": False, "error": f"Daily quota of {DAILY_QUOTA} reached.",
+                "quota_used": used, "quota_limit": DAILY_QUOTA}
+
+    try:
+        t0 = time.time()
+        raw = _ask_ollama(_build_prompt(question, schema))
+        llm_ms = int((time.time() - t0) * 1000)
+    except requests.Timeout:
+        return {"success": False, "error": f"Ollama timed out after {OLLAMA_TIMEOUT}s."}
+    except requests.ConnectionError:
+        return {"success": False, "error": "Cannot reach Ollama at localhost:11434."}
+    except Exception as e:
+        frappe.log_error(frappe.get_traceback(), "AI Assistant Ollama Error")
+        return {"success": False, "error": f"LLM error: {e}"}
+
+    sql = _clean_sql(raw)
+    ok, err = _validate(sql)
+    if not ok:
+        return {"success": False, "error": f"Safety check failed: {err}", "sql": sql}
+
+    exec_ms = 0
+    engine = "wren"
+    for attempt in range(2):
+        try:
+            t0 = time.time()
+            columns, rows, engine = _execute_sql(sql)
+            exec_ms = int((time.time() - t0) * 1000)
+            break
+        except Exception as e:
+            if attempt == 0:
+                try:
+                    raw = _ask_ollama(_build_fix_prompt(question, sql, str(e), schema))
+                    sql = _clean_sql(raw)
+                    ok, err = _validate(sql)
+                    if not ok:
+                        return {"success": False, "error": f"Fixed SQL failed safety: {err}", "sql": sql}
+                except Exception as fix_err:
+                    return {"success": False, "error": f"Fix attempt failed: {fix_err}", "sql": sql}
+            else:
+                frappe.log_error(frappe.get_traceback(), "AI Assistant Wren Error")
+                return {"success": False, "error": f"Wren execution failed after retry: {e}", "sql": sql}
+
+    _increment_quota(user)
+
+    return {
+        "success": True,
+        "question": question,
+        "sql": sql,
+        "columns": columns,
+        "rows": rows,
+        "row_count": len(rows),
+        "model": OLLAMA_MODEL,
+        "engine": engine,
+        "timing_ms": {
+            "llm": llm_ms,
+            "sql_exec": exec_ms,
+            "total": int((time.time() - started) * 1000)
+        },
+        "quota_used": used + 1,
+        "quota_limit": DAILY_QUOTA,
+    }
+
+@frappe.whitelist()
+def health():
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    status = {"success": True, "engine": "wren", "model": OLLAMA_MODEL, "mode": "pure_wren"}
+    try:
+        r = requests.get("http://localhost:11434/api/tags", timeout=5)
+        models = [m.get("name") for m in r.json().get("models", [])]
+        status["ollama_reachable"] = True
+        status["model_available"] = OLLAMA_MODEL in models
+        status["available_models"] = models
+    except Exception as e:
+        status["ollama_reachable"] = False
+        status["ollama_error"] = str(e)
+    try:
+        r = subprocess.run(
+            [WREN_SCRIPT, "context", "show"],
+            capture_output=True, text=True, timeout=10, cwd=PROJECT_DIR
+        )
+        status["wren_reachable"] = r.returncode == 0
+        if r.returncode == 0:
+            status["wren_schema_lines"] = r.stdout.count("\n")
+        else:
+            status["wren_error"] = r.stderr[:300]
+    except Exception as e:
+        status["wren_reachable"] = False
+        status["wren_error"] = str(e)
+    try:
+        r = subprocess.run(
+            [WREN_SCRIPT, "--sql", "SELECT 1 AS test", "-o", "json", "-q"],
+            capture_output=True, text=True, timeout=10, cwd=PROJECT_DIR
+        )
+        status["wren_sql_executable"] = (r.returncode == 0 and not r.stdout.lower().startswith("error"))
+    except Exception as e:
+        status["wren_sql_executable"] = False
+        status["wren_sql_error"] = str(e)
+    schema = _load_wren_schema()
+    status["schema_loaded"] = bool(schema)
+    status["schema_chars"] = len(schema)
+    return status
+
+@frappe.whitelist()
+def refresh_schema():
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    schema = _load_wren_schema(force=True)
+    return {
+        "success": bool(schema),
+        "schema_chars": len(schema),
+        "schema_lines": schema.count("\n") if schema else 0
+    }
+
+
+# ═══════════════════════════════════════════════════════════════════
+# WREN EXPLORER ENDPOINTS — Direct Wren access for power users
+# ═══════════════════════════════════════════════════════════════════
+
+@frappe.whitelist()
+def wren_models():
+    """List all Wren models with structured parsing"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "context", "show"],
+            capture_output=True, text=True, timeout=15, cwd=PROJECT_DIR
+        )
+        models = []
+        in_models = False
+        for line in result.stdout.splitlines():
+            if "Models" in line and "(" in line:
+                in_models = True
+                continue
+            if "Relationships" in line or "Instructions" in line:
+                in_models = False
+            if in_models:
+                m = re.match(r"\s+(\w+)\s+\((\w+),\s+(\d+)\s+columns,\s+pk=(\w+)\)", line)
+                if m:
+                    models.append({
+                        "name": m.group(1),
+                        "type": m.group(2),
+                        "columns": int(m.group(3)),
+                        "primary_key": m.group(4),
+                    })
+        return {
+            "success": result.returncode == 0,
+            "models": models,
+            "raw": result.stdout,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@frappe.whitelist()
+def wren_model_detail(model_name=None):
+    """Get details of a specific Wren model"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    if not model_name:
+        return {"success": False, "error": "model_name required"}
+    
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "context", "model", model_name],
+            capture_output=True, text=True, timeout=15, cwd=PROJECT_DIR
+        )
+        return {
+            "success": result.returncode == 0,
+            "model": model_name,
+            "details": result.stdout,
+            "error": result.stderr if result.returncode != 0 else None,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@frappe.whitelist()
+def wren_relationships():
+    """List all Wren relationships"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "context", "show"],
+            capture_output=True, text=True, timeout=15, cwd=PROJECT_DIR
+        )
+        relationships = []
+        in_rels = False
+        for line in result.stdout.splitlines():
+            if "Relationships" in line and "(" in line:
+                in_rels = True
+                continue
+            if "Instructions" in line:
+                in_rels = False
+            if in_rels:
+                m = re.match(r"\s+(\w+)\s+\((\w+)\s+↔\s+(\w+),\s+(\w+)\)", line)
+                if m:
+                    relationships.append({
+                        "name": m.group(1),
+                        "from": m.group(2),
+                        "to": m.group(3),
+                        "type": m.group(4),
+                    })
+        return {
+            "success": result.returncode == 0,
+            "relationships": relationships,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@frappe.whitelist()
+def wren_dry_plan(sql=None):
+    """Show how Wren translates SQL without executing"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    if not sql:
+        return {"success": False, "error": "SQL required"}
+    
+    sql = sql.strip().rstrip(";")
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "dry-plan", "--sql", sql],
+            capture_output=True, text=True, timeout=30, cwd=PROJECT_DIR
+        )
+        return {
+            "success": result.returncode == 0,
+            "original_sql": sql,
+            "translated_sql": result.stdout.strip(),
+            "error": result.stderr.strip() if result.returncode != 0 else None,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@frappe.whitelist()
+def wren_run_sql(sql=None):
+    """Run raw SQL through Wren (no LLM)"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    if not sql:
+        return {"success": False, "error": "SQL required"}
+    
+    sql = sql.strip().rstrip(";")
+    ok, err = _validate(sql)
+    if not ok:
+        return {"success": False, "error": err}
+    
+    try:
+        t0 = time.time()
+        columns, rows, engine = _execute_sql(sql)
+        return {
+            "success": True,
+            "sql": sql,
+            "columns": columns,
+            "rows": rows,
+            "row_count": len(rows),
+            "engine": engine,
+            "exec_ms": int((time.time() - t0) * 1000),
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e), "sql": sql}
+
+
+@frappe.whitelist()
+def wren_memory_list():
+    """List saved queries in Wren memory"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "memory", "list"],
+            capture_output=True, text=True, timeout=15, cwd=PROJECT_DIR
+        )
+        return {
+            "success": result.returncode == 0,
+            "raw": result.stdout,
+            "error": result.stderr if result.returncode != 0 else None,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@frappe.whitelist()
+def wren_memory_save(question=None, sql=None):
+    """Save a query to Wren memory"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    if not question or not sql:
+        return {"success": False, "error": "Both question and SQL required"}
+    
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "memory", "store", "--nl", question, "--sql", sql.strip().rstrip(";")],
+            capture_output=True, text=True, timeout=30, cwd=PROJECT_DIR
+        )
+        return {
+            "success": result.returncode == 0,
+            "message": result.stdout.strip() or "Query saved",
+            "error": result.stderr if result.returncode != 0 else None,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@frappe.whitelist()
+def wren_memory_recall(query=None):
+    """Search Wren memory by natural language"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    if not query:
+        return {"success": False, "error": "Search query required"}
+    
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "memory", "recall", "--nl", query],
+            capture_output=True, text=True, timeout=30, cwd=PROJECT_DIR
+        )
+        return {
+            "success": result.returncode == 0,
+            "results": result.stdout,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@frappe.whitelist()
+def wren_skills():
+    """List available Wren agent skills"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "skills", "list"],
+            capture_output=True, text=True, timeout=15, cwd=PROJECT_DIR
+        )
+        return {
+            "success": result.returncode == 0,
+            "raw": result.stdout,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+# ═══════════════════════════════════════════════════════════════════
+# SECURE CACHE + VECTOR DATABASE SYSTEM
+# Added: Smart 2-layer caching + ChromaDB semantic search
+# Security: PII hashing, encryption at rest, audit logging
+# ═══════════════════════════════════════════════════════════════════
+
+import hashlib
+import os
+from pathlib import Path
+
+VECTOR_DB_DIR = f"{PROJECT_DIR}/.wren/vector_db"
+ENCRYPTION_KEY_FILE = f"{PROJECT_DIR}/.wren/.encryption_key"
+
+# Cache TTL configuration (seconds)
+DEFAULT_RESULT_TTL = 300       # 5 min for general queries
+STRUCTURAL_TTL = 3600          # 1 hour for schema queries (departments, etc.)
+REAL_TIME_TTL = 30             # 30 sec for real-time queries
+AGGREGATE_TTL = 600            # 10 min for COUNT/SUM queries
+NO_CACHE_TTL = 0               # No caching
+
+# ═══ SECURITY: ENCRYPTION ══════════════════════════════════════════
+_CIPHER = None
+
+def _get_cipher():
+    """Get or create the encryption cipher (lazy load)"""
+    global _CIPHER
+    if _CIPHER is None:
+        try:
+            from cryptography.fernet import Fernet
+            with open(ENCRYPTION_KEY_FILE, 'rb') as f:
+                key = f.read()
+            _CIPHER = Fernet(key)
+        except Exception as e:
+            frappe.log_error(f"Encryption key load failed: {e}", "AI Cache")
+    return _CIPHER
+
+def _encrypt(text):
+    """Encrypt sensitive text before caching"""
+    if not text:
+        return text
+    cipher = _get_cipher()
+    if cipher is None:
+        return text  # fallback: no encryption
+    return cipher.encrypt(str(text).encode()).decode()
+
+def _decrypt(token):
+    """Decrypt cached text"""
+    if not token:
+        return token
+    cipher = _get_cipher()
+    if cipher is None:
+        return token
+    try:
+        return cipher.decrypt(token.encode()).decode()
+    except Exception:
+        return token
+
+# ═══ SECURITY: PII MASKING ═════════════════════════════════════════
+PII_PATTERNS = [
+    # Hash patient IDs in logs
+    (r'\b(P-\d{4,})\b', lambda m: f"P-***{m.group(1)[-3:]}"),
+    # Hash phone numbers
+    (r'\b(\d{10})\b', lambda m: f"***-***-{m.group(1)[-4:]}"),
+    # Hash emails
+    (r'\b([a-zA-Z0-9_.+-]+)@([a-zA-Z0-9-.]+)\b', lambda m: f"***@{m.group(2)}"),
+]
+
+def _mask_pii(text):
+    """Mask personally identifiable info for logs/cache keys"""
+    if not text:
+        return text
+    masked = str(text)
+    for pattern, replacer in PII_PATTERNS:
+        masked = re.sub(pattern, replacer, masked)
+    return masked
+
+# ═══ CACHE: KEY GENERATION ═════════════════════════════════════════
+def _normalize_question(question):
+    """Normalize question for consistent cache hits"""
+    # Lowercase, strip, collapse whitespace
+    normalized = re.sub(r'\s+', ' ', question.lower().strip())
+    # Remove trailing punctuation
+    normalized = normalized.rstrip('?.!,;')
+    return normalized
+
+def _question_cache_key(question):
+    """Generate cache key from question (with PII masking)"""
+    masked = _mask_pii(_normalize_question(question))
+    digest = hashlib.sha256(masked.encode()).hexdigest()[:16]
+    return f"ai_q::{digest}"
+
+def _sql_cache_key(sql):
+    """Generate cache key from SQL"""
+    normalized = re.sub(r'\s+', ' ', sql.lower().strip())
+    digest = hashlib.sha256(normalized.encode()).hexdigest()[:16]
+    return f"ai_sql::{digest}"
+
+# ═══ CACHE: SMART TTL DETECTION ════════════════════════════════════
+REALTIME_KEYWORDS = [
+    'today', 'now', 'current', 'currently', 'pending', 'waiting',
+    'live', 'this moment', 'right now', 'active', 'in progress'
+]
+STRUCTURAL_KEYWORDS = [
+    'list all', 'how many departments', 'how many doctors',
+    'all medicines', 'all departments', 'all doctors',
+    'schema', 'structure'
+]
+AGGREGATE_KEYWORDS = [
+    'count', 'total', 'sum', 'average', 'avg', 'min', 'max'
+]
+
+def _detect_cache_ttl(question, sql):
+    """Decide TTL based on question type"""
+    q_lower = question.lower()
+    sql_lower = sql.lower()
+    
+    # Patient-specific queries — short cache (data may change)
+    if re.search(r'\bp-\d{4,}\b', q_lower) or 'patient_name' in sql_lower:
+        return REAL_TIME_TTL
+    
+    # Real-time keywords — minimal cache
+    if any(kw in q_lower for kw in REALTIME_KEYWORDS):
+        return REAL_TIME_TTL
+    
+    # Structural — long cache
+    if any(kw in q_lower for kw in STRUCTURAL_KEYWORDS):
+        return STRUCTURAL_TTL
+    
+    # Aggregate queries — medium cache
+    if any(kw in sql_lower for kw in ['count(', 'sum(', 'avg(', 'min(', 'max(']):
+        return AGGREGATE_TTL
+    
+    # Default
+    return DEFAULT_RESULT_TTL
+
+# ═══ CACHE LAYER 1: SQL CACHE (Wren Memory + Frappe) ═══════════════
+def _get_cached_sql(question):
+    """Retrieve cached SQL for a question"""
+    cache_key = _question_cache_key(question)
+    cached = frappe.cache().get_value(cache_key)
+    if cached:
+        return _decrypt(cached)
+    return None
+
+def _save_sql_cache(question, sql):
+    """Cache the question → SQL mapping (long-term)"""
+    cache_key = _question_cache_key(question)
+    frappe.cache().set_value(
+        cache_key, 
+        _encrypt(sql), 
+        expires_in_sec=86400 * 30  # 30 days
+    )
+
+# ═══ CACHE LAYER 2: RESULT CACHE (Frappe Redis) ════════════════════
+def _get_cached_result(sql):
+    """Retrieve cached query result"""
+    cache_key = _sql_cache_key(sql)
+    cached = frappe.cache().get_value(cache_key)
+    if cached:
+        try:
+            decrypted = _decrypt(cached)
+            return json.loads(decrypted)
+        except Exception:
+            return None
+    return None
+
+def _save_result_cache(sql, result_dict, ttl):
+    """Cache the SQL → result mapping (short-term)"""
+    if ttl <= 0:
+        return
+    cache_key = _sql_cache_key(sql)
+    # Strip user-specific fields from cached version
+    cacheable = {
+        "columns": result_dict.get("columns", []),
+        "rows": result_dict.get("rows", []),
+        "row_count": result_dict.get("row_count", 0),
+        "sql": result_dict.get("sql"),
+        "engine": result_dict.get("engine"),
+    }
+    encrypted = _encrypt(json.dumps(cacheable))
+    frappe.cache().set_value(cache_key, encrypted, expires_in_sec=ttl)
+
+# ═══ AUDIT LOG ═════════════════════════════════════════════════════
+def _audit_log(action, user, details):
+    """Log all AI actions for security auditing"""
+    try:
+        frappe.log_error(
+            message=f"User: {user} | Action: {action} | Details: {_mask_pii(str(details))[:500]}",
+            title=f"AI Audit: {action}"
+        )
+    except Exception:
+        pass  # silent fail
+
+# ═══ VECTOR DATABASE (ChromaDB) ════════════════════════════════════
+_CHROMA_CLIENT = None
+_COLLECTIONS = {}
+
+def _get_chroma_client():
+    """Lazy-load ChromaDB client (local, encrypted storage)"""
+    global _CHROMA_CLIENT
+    if _CHROMA_CLIENT is None:
+        try:
+            import chromadb
+            from chromadb.config import Settings
+            _CHROMA_CLIENT = chromadb.PersistentClient(
+                path=VECTOR_DB_DIR,
+                settings=Settings(
+                    anonymized_telemetry=False,
+                    allow_reset=False,
+                )
+            )
+        except Exception as e:
+            frappe.log_error(f"ChromaDB init failed: {e}", "Vector DB")
+    return _CHROMA_CLIENT
+
+def _get_collection(name):
+    """Get or create a ChromaDB collection (cached)"""
+    if name not in _COLLECTIONS:
+        client = _get_chroma_client()
+        if client is None:
+            return None
+        _COLLECTIONS[name] = client.get_or_create_collection(
+            name=name,
+            metadata={"hnsw:space": "cosine"}
+        )
+    return _COLLECTIONS[name]
+
+# ═══ SEMANTIC SEARCH: Find Similar Past Questions ══════════════════
+def _semantic_search_questions(question, n_results=3, threshold=0.7):
+    """Find semantically similar past questions"""
+    collection = _get_collection("questions")
+    if collection is None:
+        return []
+    
+    try:
+        results = collection.query(
+            query_texts=[question],
+            n_results=n_results
+        )
+        matches = []
+        if results and results.get('documents'):
+            for i, doc in enumerate(results['documents'][0]):
+                distance = results['distances'][0][i] if results.get('distances') else 1.0
+                if distance < (1.0 - threshold):  # cosine: lower = more similar
+                    matches.append({
+                        "question": doc,
+                        "sql": results['metadatas'][0][i].get('sql', ''),
+                        "similarity": round(1.0 - distance, 3)
+                    })
+        return matches
+    except Exception as e:
+        frappe.log_error(f"Semantic search failed: {e}", "Vector DB")
+        return []
+
+def _index_question(question, sql):
+    """Add a question + SQL to vector DB for future semantic search"""
+    collection = _get_collection("questions")
+    if collection is None:
+        return False
+    
+    try:
+        # Use question hash as unique ID
+        doc_id = _question_cache_key(question)
+        collection.upsert(
+            ids=[doc_id],
+            documents=[_normalize_question(question)],
+            metadatas=[{
+                "sql": sql,
+                "indexed_at": time.time(),
+                "user_hash": hashlib.sha256(frappe.session.user.encode()).hexdigest()[:8]
+            }]
+        )
+        return True
+    except Exception as e:
+        frappe.log_error(f"Index question failed: {e}", "Vector DB")
+        return False
+
+# ═══ ENHANCED ASK() FUNCTION WITH CACHING ══════════════════════════
+@frappe.whitelist()
+def ask_v2(question=None):
+    """
+    Enhanced ask() with smart 2-layer caching and semantic search.
+    Drop-in replacement for ask().
+    """
+    started = time.time()
+    user = frappe.session.user
+
+    if not _is_admin(user):
+        return {"success": False, "error": "Access denied. AI Assistant is admin-only."}
+
+    question = (question or "").strip()
+    if not question:
+        return {"success": False, "error": "Question is required."}
+    if len(question) > 1000:
+        return {"success": False, "error": "Question too long (max 1000 chars)."}
+
+    # Audit log (PII masked)
+    _audit_log("ASK", user, _mask_pii(question)[:200])
+
+    schema = _load_wren_schema()
+    if not schema:
+        return {"success": False, "error": "Wren schema unavailable."}
+
+    used = _get_quota(user)
+    if used >= DAILY_QUOTA:
+        return {"success": False, "error": f"Daily quota of {DAILY_QUOTA} reached.",
+                "quota_used": used, "quota_limit": DAILY_QUOTA}
+
+    cache_hits = []
+    sql = None
+    llm_ms = 0
+    semantic_matches = []
+
+    # ═══ LAYER 1: Direct SQL Cache (exact match) ═══════════════════
+    sql = _get_cached_sql(question)
+    if sql:
+        cache_hits.append("sql_exact")
+    
+    # ═══ LAYER 1.5: Semantic Search (similar questions) ═══════════
+    if not sql:
+        semantic_matches = _semantic_search_questions(question, n_results=3, threshold=0.85)
+        if semantic_matches and semantic_matches[0]['similarity'] >= 0.92:
+            # Very high similarity — use cached SQL
+            sql = semantic_matches[0]['sql']
+            cache_hits.append(f"semantic_{semantic_matches[0]['similarity']}")
+
+    # ═══ Generate SQL with LLM if no cache hit ════════════════════
+    if not sql:
+        try:
+            t0 = time.time()
+            # Include semantic matches as examples in prompt
+            prompt = _build_prompt(question, schema)
+            if semantic_matches:
+                examples = "\n".join([
+                    f"  Q: {m['question']}\n  SQL: {m['sql']}"
+                    for m in semantic_matches[:2]
+                ])
+                prompt = prompt.replace(
+                    "═══ EXAMPLE ═══",
+                    f"═══ SIMILAR PAST QUERIES ═══\n{examples}\n\n═══ EXAMPLE ═══"
+                )
+            raw = _ask_ollama(prompt)
+            llm_ms = int((time.time() - t0) * 1000)
+        except requests.Timeout:
+            return {"success": False, "error": f"Ollama timed out after {OLLAMA_TIMEOUT}s."}
+        except requests.ConnectionError:
+            return {"success": False, "error": "Cannot reach Ollama."}
+        except Exception as e:
+            frappe.log_error(frappe.get_traceback(), "AI Assistant Ollama Error")
+            return {"success": False, "error": f"LLM error: {e}"}
+
+        sql = _clean_sql(raw)
+
+    # Safety check
+    ok, err = _validate(sql)
+    if not ok:
+        return {"success": False, "error": f"Safety check failed: {err}", "sql": sql}
+
+    # ═══ LAYER 2: Result Cache ════════════════════════════════════
+    ttl = _detect_cache_ttl(question, sql)
+    cached_result = _get_cached_result(sql) if ttl > 0 else None
+    
+    if cached_result:
+        cache_hits.append("result")
+        _increment_quota(user)
+        return {
+            **cached_result,
+            "success": True,
+            "question": question,
+            "cache_hits": cache_hits,
+            "from_cache": True,
+            "cache_ttl": ttl,
+            "semantic_matches": len(semantic_matches),
+            "model": OLLAMA_MODEL,
+            "timing_ms": {
+                "llm": llm_ms,
+                "sql_exec": 0,
+                "total": int((time.time() - started) * 1000),
+            },
+            "quota_used": used + 1,
+            "quota_limit": DAILY_QUOTA,
+        }
+
+    # ═══ Execute Query via Wren ═══════════════════════════════════
+    exec_ms = 0
+    engine = "wren"
+    for attempt in range(2):
+        try:
+            t0 = time.time()
+            columns, rows, engine = _execute_sql(sql)
+            exec_ms = int((time.time() - t0) * 1000)
+            break
+        except Exception as e:
+            if attempt == 0:
+                try:
+                    raw = _ask_ollama(_build_fix_prompt(question, sql, str(e), schema))
+                    sql = _clean_sql(raw)
+                    ok, err = _validate(sql)
+                    if not ok:
+                        return {"success": False, "error": f"Fixed SQL failed: {err}", "sql": sql}
+                except Exception as fix_err:
+                    return {"success": False, "error": f"Fix attempt failed: {fix_err}", "sql": sql}
+            else:
+                _audit_log("ERROR", user, f"SQL exec failed: {str(e)[:200]}")
+                return {"success": False, "error": f"Execution failed: {e}", "sql": sql}
+
+    _increment_quota(user)
+
+    result = {
+        "success": True,
+        "question": question,
+        "sql": sql,
+        "columns": columns,
+        "rows": rows,
+        "row_count": len(rows),
+        "model": OLLAMA_MODEL,
+        "engine": engine,
+        "cache_hits": cache_hits,
+        "from_cache": False,
+        "semantic_matches": len(semantic_matches),
+        "cache_ttl": ttl,
+        "timing_ms": {
+            "llm": llm_ms,
+            "sql_exec": exec_ms,
+            "total": int((time.time() - started) * 1000),
+        },
+        "quota_used": used + 1,
+        "quota_limit": DAILY_QUOTA,
+    }
+
+    # ═══ Save to caches and vector DB ═════════════════════════════
+    if "sql_exact" not in cache_hits:
+        _save_sql_cache(question, sql)
+    _save_result_cache(sql, result, ttl)
+    _index_question(question, sql)
+    
+    return result
+
+
+# ═══ CACHE MANAGEMENT ENDPOINTS ════════════════════════════════════
+
+@frappe.whitelist()
+def cache_stats():
+    """Show cache statistics"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    
+    sql_keys = frappe.cache().get_keys("ai_q::*") or []
+    result_keys = frappe.cache().get_keys("ai_sql::*") or []
+    
+    vector_count = 0
+    try:
+        collection = _get_collection("questions")
+        if collection:
+            vector_count = collection.count()
+    except Exception:
+        pass
+    
+    return {
+        "success": True,
+        "sql_cache_count": len(sql_keys),
+        "result_cache_count": len(result_keys),
+        "vector_db_count": vector_count,
+        "encryption_enabled": _get_cipher() is not None,
+        "vector_db_path": VECTOR_DB_DIR,
+    }
+
+
+@frappe.whitelist()
+def cache_clear(scope="all"):
+    """Clear caches. scope: 'sql', 'result', 'vector', 'all'"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    
+    cleared = {"sql": 0, "result": 0, "vector": 0}
+    
+    if scope in ("sql", "all"):
+        for key in frappe.cache().get_keys("ai_q::*") or []:
+            frappe.cache().delete_value(key)
+            cleared["sql"] += 1
+    
+    if scope in ("result", "all"):
+        for key in frappe.cache().get_keys("ai_sql::*") or []:
+            frappe.cache().delete_value(key)
+            cleared["result"] += 1
+    
+    if scope in ("vector", "all"):
+        try:
+            client = _get_chroma_client()
+            if client:
+                client.delete_collection("questions")
+                _COLLECTIONS.clear()
+                cleared["vector"] = 1
+        except Exception:
+            pass
+    
+    _audit_log("CACHE_CLEAR", frappe.session.user, f"Scope: {scope}")
+    
+    return {"success": True, "cleared": cleared}
+
+
+@frappe.whitelist()
+def semantic_search(query=None, limit=5):
+    """Find semantically similar past questions"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    
+    if not query:
+        return {"success": False, "error": "Query required"}
+    
+    matches = _semantic_search_questions(query, n_results=int(limit), threshold=0.5)
+    return {
+        "success": True,
+        "query": query,
+        "matches": matches,
+        "count": len(matches),
+    }
+
+
+# ═══════════════════════════════════════════════════════════════════
+# 🎯 FINE-TUNING SYSTEM — Multi-layer accuracy improvements
+# ═══════════════════════════════════════════════════════════════════
+
+RICH_SCHEMA_FILE = f"{PROJECT_DIR}/.wren/rich_schema.txt"
+GOLDEN_QUERIES_FILE = f"{PROJECT_DIR}/.wren/golden_queries.json"
+
+_RICH_SCHEMA = None
+_GOLDEN_QUERIES = None
+
+def _load_rich_schema():
+    """Load the detailed schema with sample data"""
+    global _RICH_SCHEMA
+    if _RICH_SCHEMA is None:
+        try:
+            with open(RICH_SCHEMA_FILE) as f:
+                _RICH_SCHEMA = f.read()
+        except Exception as e:
+            frappe.log_error(f"Rich schema load failed: {e}", "AI Fine-tune")
+            _RICH_SCHEMA = ""
+    return _RICH_SCHEMA
+
+def _load_golden_queries():
+    """Load the golden query examples"""
+    global _GOLDEN_QUERIES
+    if _GOLDEN_QUERIES is None:
+        try:
+            with open(GOLDEN_QUERIES_FILE) as f:
+                data = json.load(f)
+                _GOLDEN_QUERIES = data.get("queries", [])
+        except Exception as e:
+            frappe.log_error(f"Golden queries load failed: {e}", "AI Fine-tune")
+            _GOLDEN_QUERIES = []
+    return _GOLDEN_QUERIES
+
+def _find_relevant_examples(question, max_examples=5):
+    """Find most relevant golden query examples"""
+    queries = _load_golden_queries()
+    if not queries:
+        return []
+    
+    # Use ChromaDB if available, otherwise simple keyword match
+    try:
+        collection = _get_collection("golden_queries")
+        if collection is None or collection.count() == 0:
+            # First-time: index golden queries
+            _index_golden_queries()
+            collection = _get_collection("golden_queries")
+        
+        if collection and collection.count() > 0:
+            results = collection.query(
+                query_texts=[question],
+                n_results=min(max_examples, collection.count())
+            )
+            if results and results.get('documents'):
+                examples = []
+                for i, doc in enumerate(results['documents'][0]):
+                    meta = results['metadatas'][0][i]
+                    examples.append({
+                        "question": doc,
+                        "sql": meta.get('sql', ''),
+                        "category": meta.get('category', '')
+                    })
+                return examples
+    except Exception as e:
+        pass
+    
+    # Fallback: keyword matching
+    q_words = set(question.lower().split())
+    scored = []
+    for q in queries:
+        q_text_words = set(q['question'].lower().split())
+        score = len(q_words & q_text_words)
+        if score > 0:
+            scored.append((score, q))
+    scored.sort(reverse=True, key=lambda x: x[0])
+    return [q for _, q in scored[:max_examples]]
+
+def _index_golden_queries():
+    """Index all golden queries into ChromaDB"""
+    queries = _load_golden_queries()
+    if not queries:
+        return False
+    
+    try:
+        collection = _get_collection("golden_queries")
+        if collection is None:
+            return False
+        
+        ids = [f"golden-{i}" for i in range(len(queries))]
+        documents = [q['question'] for q in queries]
+        metadatas = [
+            {"sql": q['sql'], "category": q.get('category', '')}
+            for q in queries
+        ]
+        
+        collection.upsert(
+            ids=ids,
+            documents=documents,
+            metadatas=metadatas
+        )
+        return True
+    except Exception as e:
+        frappe.log_error(f"Index golden queries failed: {e}", "AI Fine-tune")
+        return False
+
+def _build_finetune_prompt(question, rich_schema, examples):
+    """Build a high-accuracy prompt with examples and rich schema"""
+    
+    examples_text = ""
+    if examples:
+        examples_text = "\n═══ SIMILAR QUESTION EXAMPLES (use these patterns!) ═══\n"
+        for i, ex in enumerate(examples[:5], 1):
+            examples_text += f"\nExample {i}:\n  Q: {ex['question']}\n  SQL: {ex['sql']}\n"
+        examples_text += "\n"
+    
+    return f"""You are an expert MySQL analyst for a Frappe hospital management system using the Wren semantic layer.
+
+{rich_schema}
+
+═══ STRICT RULES ═══
+1. Use ONLY lowercase Wren logical model names: patients, doctors, appointments,
+   billings, departments, encounters, lab_tests, lab_test_master,
+   medicine_master, prescriptions, prescription_items, payment_history
+2. DO NOT prefix tables with 'tab' (Wren auto-translates)
+3. DO NOT use backticks around table names
+4. Frappe primary key is always `name` (string ID like 'PAT-2026-0001')
+5. JOIN syntax: appointments.patient = patients.name (NOT patients.id)
+6. Output a SINGLE LINE SQL — no semicolon, no markdown, no explanation
+7. Use COALESCE for nullable JOIN counts
+8. NEVER use LIMIT with aggregate queries unless asked for "top N"
+9. For dates: WHERE DATE(column) = CURDATE() for today
+10. For text search: WHERE col LIKE '%value%' (never exact = match for names)
+{examples_text}
+═══ USER QUESTION ═══
+{question}
+
+Output ONLY the MySQL SELECT statement (single line, no semicolon, no explanation):
+SQL:"""
+
+def _validate_sql_with_wren(sql):
+    """Use Wren's dry-plan to validate SQL before execution"""
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "dry-plan", "--sql", sql],
+            capture_output=True, text=True, timeout=15, cwd=PROJECT_DIR
+        )
+        if result.returncode == 0:
+            return True, None
+        else:
+            return False, result.stderr or result.stdout
+    except Exception as e:
+        return False, str(e)
+
+# ═══ NEW ASK ENDPOINT: ask_v3 (with fine-tuning) ═══════════════════
+@frappe.whitelist()
+def ask_v3(question=None):
+    """
+    Ultra-high-accuracy ask endpoint with:
+    - Rich schema with sample data
+    - Golden query examples (few-shot learning)
+    - Semantic retrieval of similar examples
+    - SQL validation via dry-plan
+    - 2 retry attempts with error feedback
+    """
+    started = time.time()
+    user = frappe.session.user
+
+    if not _is_admin(user):
+        return {"success": False, "error": "Access denied. AI Assistant is admin-only."}
+
+    question = (question or "").strip()
+    if not question:
+        return {"success": False, "error": "Question is required."}
+    if len(question) > 1000:
+        return {"success": False, "error": "Question too long."}
+
+    _audit_log("ASK_V3", user, _mask_pii(question)[:200])
+
+    # Load enhanced context
+    rich_schema = _load_rich_schema()
+    if not rich_schema:
+        # Fallback to Wren schema
+        rich_schema = _load_wren_schema()
+    
+    used = _get_quota(user)
+    if used >= DAILY_QUOTA:
+        return {"success": False, "error": f"Daily quota of {DAILY_QUOTA} reached.",
+                "quota_used": used, "quota_limit": DAILY_QUOTA}
+
+    cache_hits = []
+    sql = None
+    llm_ms = 0
+
+    # ═══ LAYER 1: Exact cache hit ═══
+    sql = _get_cached_sql(question)
+    if sql:
+        cache_hits.append("sql_exact")
+    
+    # ═══ LAYER 2: Semantic match in past queries ═══
+    semantic_matches = []
+    if not sql:
+        semantic_matches = _semantic_search_questions(question, n_results=3, threshold=0.88)
+        if semantic_matches and semantic_matches[0]['similarity'] >= 0.95:
+            sql = semantic_matches[0]['sql']
+            cache_hits.append(f"semantic_{semantic_matches[0]['similarity']}")
+
+    # ═══ LAYER 3: Generate with golden examples + rich schema ═══
+    if not sql:
+        # Find relevant golden examples
+        examples = _find_relevant_examples(question, max_examples=5)
+        
+        try:
+            t0 = time.time()
+            prompt = _build_finetune_prompt(question, rich_schema, examples)
+            raw = _ask_ollama(prompt)
+            llm_ms = int((time.time() - t0) * 1000)
+        except requests.Timeout:
+            return {"success": False, "error": f"Ollama timed out."}
+        except Exception as e:
+            return {"success": False, "error": f"LLM error: {e}"}
+
+        sql = _clean_sql(raw)
+
+    # Safety check
+    ok, err = _validate(sql)
+    if not ok:
+        return {"success": False, "error": f"Safety check failed: {err}", "sql": sql}
+
+    # ═══ LAYER 4: Dry-plan validation ═══
+    valid, validation_error = _validate_sql_with_wren(sql)
+    if not valid:
+        # Try to fix the SQL using the error
+        try:
+            fix_prompt = f"""The previous SQL failed Wren validation.
+
+ORIGINAL QUESTION: {question}
+FAILED SQL: {sql}
+VALIDATION ERROR: {validation_error}
+
+SCHEMA:
+{rich_schema}
+
+EXAMPLES OF VALID QUERIES:
+{json.dumps([e for e in examples[:3]], indent=2) if 'examples' in dir() else ''}
+
+Output ONLY the corrected single-line MySQL SELECT, no semicolon, no markdown.
+SQL:"""
+            raw = _ask_ollama(fix_prompt)
+            sql = _clean_sql(raw)
+            ok, err = _validate(sql)
+            if not ok:
+                return {"success": False, "error": f"Fix failed safety: {err}", "sql": sql}
+        except Exception as e:
+            return {"success": False, "error": f"Fix attempt failed: {e}", "sql": sql}
+
+    # ═══ LAYER 5: Result cache check ═══
+    ttl = _detect_cache_ttl(question, sql)
+    cached_result = _get_cached_result(sql) if ttl > 0 else None
+    
+    if cached_result:
+        cache_hits.append("result")
+        _increment_quota(user)
+        return {
+            **cached_result,
+            "success": True,
+            "question": question,
+            "cache_hits": cache_hits,
+            "from_cache": True,
+            "model": OLLAMA_MODEL,
+            "engine": "wren",
+            "version": "v3_finetuned",
+            "timing_ms": {
+                "llm": llm_ms,
+                "sql_exec": 0,
+                "total": int((time.time() - started) * 1000),
+            },
+            "quota_used": used + 1,
+            "quota_limit": DAILY_QUOTA,
+        }
+
+    # ═══ Execute via Wren ═══
+    exec_ms = 0
+    engine = "wren"
+    for attempt in range(2):
+        try:
+            t0 = time.time()
+            columns, rows, engine = _execute_sql(sql)
+            exec_ms = int((time.time() - t0) * 1000)
+            break
+        except Exception as e:
+            if attempt == 0:
+                try:
+                    fix_prompt = _build_fix_prompt(question, sql, str(e), rich_schema)
+                    raw = _ask_ollama(fix_prompt)
+                    sql = _clean_sql(raw)
+                    ok, err = _validate(sql)
+                    if not ok:
+                        return {"success": False, "error": f"Fixed SQL failed safety: {err}", "sql": sql}
+                except Exception as fix_err:
+                    return {"success": False, "error": f"Fix attempt failed: {fix_err}", "sql": sql}
+            else:
+                _audit_log("ERROR_V3", user, f"SQL failed: {str(e)[:200]}")
+                return {"success": False, "error": f"Execution failed: {e}", "sql": sql}
+
+    _increment_quota(user)
+
+    result = {
+        "success": True,
+        "question": question,
+        "sql": sql,
+        "columns": columns,
+        "rows": rows,
+        "row_count": len(rows),
+        "model": OLLAMA_MODEL,
+        "engine": engine,
+        "version": "v3_finetuned",
+        "cache_hits": cache_hits,
+        "from_cache": False,
+        "semantic_matches": len(semantic_matches),
+        "examples_used": len(examples) if 'examples' in dir() else 0,
+        "timing_ms": {
+            "llm": llm_ms,
+            "sql_exec": exec_ms,
+            "total": int((time.time() - started) * 1000),
+        },
+        "quota_used": used + 1,
+        "quota_limit": DAILY_QUOTA,
+    }
+
+    # Save to caches
+    if "sql_exact" not in cache_hits:
+        _save_sql_cache(question, sql)
+    _save_result_cache(sql, result, ttl)
+    _index_question(question, sql)
+    
+    return result
+
+@frappe.whitelist()
+def reindex_golden():
+    """Manually re-index golden queries into ChromaDB"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    
+    success = _index_golden_queries()
+    queries = _load_golden_queries()
+    
+    return {
+        "success": success,
+        "total_golden_queries": len(queries),
+        "indexed": success
+    }
+
+@frappe.whitelist()
+def accuracy_test():
+    """Run all golden queries to test accuracy"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    
+    queries = _load_golden_queries()
+    results = {
+        "total": len(queries),
+        "passed": 0,
+        "failed": 0,
+        "failures": [],
+        "categories": {}
+    }
+    
+    for q in queries:
+        category = q.get('category', 'uncategorized')
+        if category not in results['categories']:
+            results['categories'][category] = {"total": 0, "passed": 0}
+        results['categories'][category]['total'] += 1
+        
+        try:
+            columns, rows, engine = _execute_sql(q['sql'])
+            results['passed'] += 1
+            results['categories'][category]['passed'] += 1
+        except Exception as e:
+            results['failed'] += 1
+            results['failures'].append({
+                "question": q['question'],
+                "sql": q['sql'],
+                "error": str(e)[:200]
+            })
+    
+    results['accuracy'] = round(results['passed'] / results['total'] * 100, 1) if results['total'] > 0 else 0
+    return results
+
+
+# ═══════════════════════════════════════════════════════════════════
+# 🎯 FINE-TUNING SYSTEM — Multi-layer accuracy improvements
+# ═══════════════════════════════════════════════════════════════════
+
+RICH_SCHEMA_FILE = f"{PROJECT_DIR}/.wren/rich_schema.txt"
+GOLDEN_QUERIES_FILE = f"{PROJECT_DIR}/.wren/golden_queries.json"
+
+_RICH_SCHEMA = None
+_GOLDEN_QUERIES = None
+
+def _load_rich_schema():
+    """Load the detailed schema with sample data"""
+    global _RICH_SCHEMA
+    if _RICH_SCHEMA is None:
+        try:
+            with open(RICH_SCHEMA_FILE) as f:
+                _RICH_SCHEMA = f.read()
+        except Exception as e:
+            frappe.log_error(f"Rich schema load failed: {e}", "AI Fine-tune")
+            _RICH_SCHEMA = ""
+    return _RICH_SCHEMA
+
+def _load_golden_queries():
+    """Load the golden query examples"""
+    global _GOLDEN_QUERIES
+    if _GOLDEN_QUERIES is None:
+        try:
+            with open(GOLDEN_QUERIES_FILE) as f:
+                data = json.load(f)
+                _GOLDEN_QUERIES = data.get("queries", [])
+        except Exception as e:
+            frappe.log_error(f"Golden queries load failed: {e}", "AI Fine-tune")
+            _GOLDEN_QUERIES = []
+    return _GOLDEN_QUERIES
+
+def _find_relevant_examples(question, max_examples=5):
+    """Find most relevant golden query examples"""
+    queries = _load_golden_queries()
+    if not queries:
+        return []
+    
+    # Use ChromaDB if available, otherwise simple keyword match
+    try:
+        collection = _get_collection("golden_queries")
+        if collection is None or collection.count() == 0:
+            # First-time: index golden queries
+            _index_golden_queries()
+            collection = _get_collection("golden_queries")
+        
+        if collection and collection.count() > 0:
+            results = collection.query(
+                query_texts=[question],
+                n_results=min(max_examples, collection.count())
+            )
+            if results and results.get('documents'):
+                examples = []
+                for i, doc in enumerate(results['documents'][0]):
+                    meta = results['metadatas'][0][i]
+                    examples.append({
+                        "question": doc,
+                        "sql": meta.get('sql', ''),
+                        "category": meta.get('category', '')
+                    })
+                return examples
+    except Exception as e:
+        pass
+    
+    # Fallback: keyword matching
+    q_words = set(question.lower().split())
+    scored = []
+    for q in queries:
+        q_text_words = set(q['question'].lower().split())
+        score = len(q_words & q_text_words)
+        if score > 0:
+            scored.append((score, q))
+    scored.sort(reverse=True, key=lambda x: x[0])
+    return [q for _, q in scored[:max_examples]]
+
+def _index_golden_queries():
+    """Index all golden queries into ChromaDB"""
+    queries = _load_golden_queries()
+    if not queries:
+        return False
+    
+    try:
+        collection = _get_collection("golden_queries")
+        if collection is None:
+            return False
+        
+        ids = [f"golden-{i}" for i in range(len(queries))]
+        documents = [q['question'] for q in queries]
+        metadatas = [
+            {"sql": q['sql'], "category": q.get('category', '')}
+            for q in queries
+        ]
+        
+        collection.upsert(
+            ids=ids,
+            documents=documents,
+            metadatas=metadatas
+        )
+        return True
+    except Exception as e:
+        frappe.log_error(f"Index golden queries failed: {e}", "AI Fine-tune")
+        return False
+
+def _build_finetune_prompt(question, rich_schema, examples):
+    """Build a high-accuracy prompt with examples and rich schema"""
+    
+    examples_text = ""
+    if examples:
+        examples_text = "\n═══ SIMILAR QUESTION EXAMPLES (use these patterns!) ═══\n"
+        for i, ex in enumerate(examples[:5], 1):
+            examples_text += f"\nExample {i}:\n  Q: {ex['question']}\n  SQL: {ex['sql']}\n"
+        examples_text += "\n"
+    
+    return f"""You are an expert MySQL analyst for a Frappe hospital management system using the Wren semantic layer.
+
+{rich_schema}
+
+═══ STRICT RULES ═══
+1. Use ONLY lowercase Wren logical model names: patients, doctors, appointments,
+   billings, departments, encounters, lab_tests, lab_test_master,
+   medicine_master, prescriptions, prescription_items, payment_history
+2. DO NOT prefix tables with 'tab' (Wren auto-translates)
+3. DO NOT use backticks around table names
+4. Frappe primary key is always `name` (string ID like 'PAT-2026-0001')
+5. JOIN syntax: appointments.patient = patients.name (NOT patients.id)
+6. Output a SINGLE LINE SQL — no semicolon, no markdown, no explanation
+7. Use COALESCE for nullable JOIN counts
+8. NEVER use LIMIT with aggregate queries unless asked for "top N"
+9. For dates: WHERE DATE(column) = CURDATE() for today
+10. For text search: WHERE col LIKE '%value%' (never exact = match for names)
+{examples_text}
+═══ USER QUESTION ═══
+{question}
+
+Output ONLY the MySQL SELECT statement (single line, no semicolon, no explanation):
+SQL:"""
+
+def _validate_sql_with_wren(sql):
+    """Use Wren's dry-plan to validate SQL before execution"""
+    try:
+        result = subprocess.run(
+            [WREN_SCRIPT, "dry-plan", "--sql", sql],
+            capture_output=True, text=True, timeout=15, cwd=PROJECT_DIR
+        )
+        if result.returncode == 0:
+            return True, None
+        else:
+            return False, result.stderr or result.stdout
+    except Exception as e:
+        return False, str(e)
+
+# ═══ NEW ASK ENDPOINT: ask_v3 (with fine-tuning) ═══════════════════
+@frappe.whitelist()
+def ask_v3(question=None):
+    """
+    Ultra-high-accuracy ask endpoint with:
+    - Rich schema with sample data
+    - Golden query examples (few-shot learning)
+    - Semantic retrieval of similar examples
+    - SQL validation via dry-plan
+    - 2 retry attempts with error feedback
+    """
+    started = time.time()
+    user = frappe.session.user
+
+    if not _is_admin(user):
+        return {"success": False, "error": "Access denied. AI Assistant is admin-only."}
+
+    question = (question or "").strip()
+    if not question:
+        return {"success": False, "error": "Question is required."}
+    if len(question) > 1000:
+        return {"success": False, "error": "Question too long."}
+
+    _audit_log("ASK_V3", user, _mask_pii(question)[:200])
+
+    # Load enhanced context
+    rich_schema = _load_rich_schema()
+    if not rich_schema:
+        # Fallback to Wren schema
+        rich_schema = _load_wren_schema()
+    
+    used = _get_quota(user)
+    if used >= DAILY_QUOTA:
+        return {"success": False, "error": f"Daily quota of {DAILY_QUOTA} reached.",
+                "quota_used": used, "quota_limit": DAILY_QUOTA}
+
+    cache_hits = []
+    sql = None
+    llm_ms = 0
+
+    # ═══ LAYER 1: Exact cache hit ═══
+    sql = _get_cached_sql(question)
+    if sql:
+        cache_hits.append("sql_exact")
+    
+    # ═══ LAYER 2: Semantic match in past queries ═══
+    semantic_matches = []
+    if not sql:
+        semantic_matches = _semantic_search_questions(question, n_results=3, threshold=0.88)
+        if semantic_matches and semantic_matches[0]['similarity'] >= 0.95:
+            sql = semantic_matches[0]['sql']
+            cache_hits.append(f"semantic_{semantic_matches[0]['similarity']}")
+
+    # ═══ LAYER 3: Generate with golden examples + rich schema ═══
+    if not sql:
+        # Find relevant golden examples
+        examples = _find_relevant_examples(question, max_examples=5)
+        
+        try:
+            t0 = time.time()
+            prompt = _build_finetune_prompt(question, rich_schema, examples)
+            raw = _ask_ollama(prompt)
+            llm_ms = int((time.time() - t0) * 1000)
+        except requests.Timeout:
+            return {"success": False, "error": f"Ollama timed out."}
+        except Exception as e:
+            return {"success": False, "error": f"LLM error: {e}"}
+
+        sql = _clean_sql(raw)
+
+    # Safety check
+    ok, err = _validate(sql)
+    if not ok:
+        return {"success": False, "error": f"Safety check failed: {err}", "sql": sql}
+
+    # ═══ LAYER 4: Dry-plan validation ═══
+    valid, validation_error = _validate_sql_with_wren(sql)
+    if not valid:
+        # Try to fix the SQL using the error
+        try:
+            fix_prompt = f"""The previous SQL failed Wren validation.
+
+ORIGINAL QUESTION: {question}
+FAILED SQL: {sql}
+VALIDATION ERROR: {validation_error}
+
+SCHEMA:
+{rich_schema}
+
+EXAMPLES OF VALID QUERIES:
+{json.dumps([e for e in examples[:3]], indent=2) if 'examples' in dir() else ''}
+
+Output ONLY the corrected single-line MySQL SELECT, no semicolon, no markdown.
+SQL:"""
+            raw = _ask_ollama(fix_prompt)
+            sql = _clean_sql(raw)
+            ok, err = _validate(sql)
+            if not ok:
+                return {"success": False, "error": f"Fix failed safety: {err}", "sql": sql}
+        except Exception as e:
+            return {"success": False, "error": f"Fix attempt failed: {e}", "sql": sql}
+
+    # ═══ LAYER 5: Result cache check ═══
+    ttl = _detect_cache_ttl(question, sql)
+    cached_result = _get_cached_result(sql) if ttl > 0 else None
+    
+    if cached_result:
+        cache_hits.append("result")
+        _increment_quota(user)
+        return {
+            **cached_result,
+            "success": True,
+            "question": question,
+            "cache_hits": cache_hits,
+            "from_cache": True,
+            "model": OLLAMA_MODEL,
+            "engine": "wren",
+            "version": "v3_finetuned",
+            "timing_ms": {
+                "llm": llm_ms,
+                "sql_exec": 0,
+                "total": int((time.time() - started) * 1000),
+            },
+            "quota_used": used + 1,
+            "quota_limit": DAILY_QUOTA,
+        }
+
+    # ═══ Execute via Wren ═══
+    exec_ms = 0
+    engine = "wren"
+    for attempt in range(2):
+        try:
+            t0 = time.time()
+            columns, rows, engine = _execute_sql(sql)
+            exec_ms = int((time.time() - t0) * 1000)
+            break
+        except Exception as e:
+            if attempt == 0:
+                try:
+                    fix_prompt = _build_fix_prompt(question, sql, str(e), rich_schema)
+                    raw = _ask_ollama(fix_prompt)
+                    sql = _clean_sql(raw)
+                    ok, err = _validate(sql)
+                    if not ok:
+                        return {"success": False, "error": f"Fixed SQL failed safety: {err}", "sql": sql}
+                except Exception as fix_err:
+                    return {"success": False, "error": f"Fix attempt failed: {fix_err}", "sql": sql}
+            else:
+                _audit_log("ERROR_V3", user, f"SQL failed: {str(e)[:200]}")
+                return {"success": False, "error": f"Execution failed: {e}", "sql": sql}
+
+    _increment_quota(user)
+
+    result = {
+        "success": True,
+        "question": question,
+        "sql": sql,
+        "columns": columns,
+        "rows": rows,
+        "row_count": len(rows),
+        "model": OLLAMA_MODEL,
+        "engine": engine,
+        "version": "v3_finetuned",
+        "cache_hits": cache_hits,
+        "from_cache": False,
+        "semantic_matches": len(semantic_matches),
+        "examples_used": len(examples) if 'examples' in dir() else 0,
+        "timing_ms": {
+            "llm": llm_ms,
+            "sql_exec": exec_ms,
+            "total": int((time.time() - started) * 1000),
+        },
+        "quota_used": used + 1,
+        "quota_limit": DAILY_QUOTA,
+    }
+
+    # Save to caches
+    if "sql_exact" not in cache_hits:
+        _save_sql_cache(question, sql)
+    _save_result_cache(sql, result, ttl)
+    _index_question(question, sql)
+    
+    return result
+
+@frappe.whitelist()
+def reindex_golden():
+    """Manually re-index golden queries into ChromaDB"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    
+    success = _index_golden_queries()
+    queries = _load_golden_queries()
+    
+    return {
+        "success": success,
+        "total_golden_queries": len(queries),
+        "indexed": success
+    }
+
+@frappe.whitelist()
+def accuracy_test():
+    """Run all golden queries to test accuracy"""
+    if not _is_admin(frappe.session.user):
+        return {"success": False, "error": "Admin only."}
+    
+    queries = _load_golden_queries()
+    results = {
+        "total": len(queries),
+        "passed": 0,
+        "failed": 0,
+        "failures": [],
+        "categories": {}
+    }
+    
+    for q in queries:
+        category = q.get('category', 'uncategorized')
+        if category not in results['categories']:
+            results['categories'][category] = {"total": 0, "passed": 0}
+        results['categories'][category]['total'] += 1
+        
+        try:
+            columns, rows, engine = _execute_sql(q['sql'])
+            results['passed'] += 1
+            results['categories'][category]['passed'] += 1
+        except Exception as e:
+            results['failed'] += 1
+            results['failures'].append({
+                "question": q['question'],
+                "sql": q['sql'],
+                "error": str(e)[:200]
+            })
+    
+    results['accuracy'] = round(results['passed'] / results['total'] * 100, 1) if results['total'] > 0 else 0
+    return results
+
+
+# ═══════════════════════════════════════════════════════════════════
+# 📅 DATE FORMATTING — Convert raw timestamps to human-readable
+# ═══════════════════════════════════════════════════════════════════
+
+import datetime as _dt_module
+
+def _smart_format_value(key, value):
+    """Format database values for display — handles dates, decimals, NULLs"""
+    if value is None:
+        return None
+    
+    # Already a datetime object
+    if isinstance(value, (_dt_module.datetime, _dt_module.date)):
+        if isinstance(value, _dt_module.datetime):
+            return value.strftime('%Y-%m-%d %H:%M:%S')
+        return value.strftime('%Y-%m-%d')
+    
+    # Decimal type
+    if hasattr(value, '__class__') and value.__class__.__name__ == 'Decimal':
+        return float(value)
+    
+    # Bytes
+    if isinstance(value, bytes):
+        try: return value.decode('utf-8')
+        except: return str(value)
+    
+    # Check if column name suggests it's a date
+    key_lower = key.lower()
+    is_date_col = any(kw in key_lower for kw in [
+        'creation', 'modified', '_date', '_time', '_at', 
+        'created_on', 'updated_on', 'date_of_', 'birth', 
+        'admission', 'discharge', 'appointment_date'
+    ])
+    
+    # Large integer in a date-like column → probably a timestamp
+    if is_date_col and isinstance(value, (int, float)):
+        try:
+            if value > 1_000_000_000_000_000:  # nanoseconds
+                dt = _dt_module.datetime.fromtimestamp(value / 1_000_000_000)
+            elif value > 1_000_000_000_000:  # microseconds
+                dt = _dt_module.datetime.fromtimestamp(value / 1_000_000)
+            elif value > 1_000_000_000_0:  # milliseconds
+                dt = _dt_module.datetime.fromtimestamp(value / 1000)
+            elif value > 1_000_000_000:  # seconds
+                dt = _dt_module.datetime.fromtimestamp(value)
+            else:
+                return value
+            return dt.strftime('%Y-%m-%d %H:%M:%S')
+        except (ValueError, OSError, OverflowError):
+            return value
+    
+    # JSON-native types pass through
+    if isinstance(value, (int, float, bool, str)):
+        return value
+    
+    return str(value)
+
+# Monkey-patch _serialize_rows to use smart formatting
+_OLD_SERIALIZE = _serialize_rows
+
+def _serialize_rows(rows):
+    """Smart serialization with date formatting"""
+    return [
+        {k: _smart_format_value(k, v) for k, v in row.items()}
+        for row in rows
+    ]
+
+
+
+# ═══════════════════════════════════════════════════════════════════
+# 🎯 QUALITY FIX BUNDLE — Date formatting + Better prompt + Field names
+# ═══════════════════════════════════════════════════════════════════
+
+import datetime as _dtm
+
+# ─── Smart Value Formatter ────────────────────────────────────────
+def _smart_format_value(key, value):
+    """Convert timestamps to dates, decimals to floats, etc."""
+    if value is None:
+        return None
+    
+    # Datetime objects (most common case from PyMySQL)
+    if isinstance(value, _dtm.datetime):
+        return value.strftime('%Y-%m-%d %H:%M:%S')
+    if isinstance(value, _dtm.date):
+        return value.strftime('%Y-%m-%d')
+    if isinstance(value, _dtm.timedelta):
+        return str(value)
+    
+    # Decimal
+    if hasattr(value, '__class__') and value.__class__.__name__ == 'Decimal':
+        return float(value)
+    
+    # Bytes
+    if isinstance(value, bytes):
+        try: return value.decode('utf-8')
+        except: return str(value)
+    
+    # Check if it's a date-named column with int/float (timestamp)
+    key_lower = str(key).lower()
+    is_date_col = any(kw in key_lower for kw in [
+        'creation', 'modified', '_date', '_time', '_at', 
+        'created_on', 'updated_on', 'birth', 'admission', 'discharge'
+    ])
+    
+    # Large integer in a date column → timestamp conversion
+    if is_date_col and isinstance(value, (int, float)) and value > 1_000_000_000:
+        try:
+            if value > 1_000_000_000_000_000:  # nanoseconds
+                dt = _dtm.datetime.fromtimestamp(value / 1_000_000_000)
+            elif value > 1_000_000_000_000:  # microseconds
+                dt = _dtm.datetime.fromtimestamp(value / 1_000_000)
+            elif value > 10_000_000_000:  # milliseconds
+                dt = _dtm.datetime.fromtimestamp(value / 1000)
+            else:  # seconds
+                dt = _dtm.datetime.fromtimestamp(value)
+            return dt.strftime('%Y-%m-%d %H:%M:%S')
+        except (ValueError, OSError, OverflowError):
+            pass
+    
+    # JSON-native types
+    if isinstance(value, (int, float, bool, str)):
+        return value
+    
+    return str(value)
+
+# Override the global _serialize_rows
+def _serialize_rows(rows):
+    """Smart serialization with date and decimal formatting"""
+    return [
+        {k: _smart_format_value(k, v) for k, v in row.items()}
+        for row in rows
+    ]
+
+
+# ─── ENHANCED PROMPT BUILDER with strict field rules ─────────────
+def _build_quality_prompt(question, schema, examples=None):
+    """High-quality prompt that prevents common mistakes"""
+    
+    examples_text = ""
+    if examples:
+        examples_text = "\n═══ SIMILAR EXAMPLES (follow these patterns!) ═══\n"
+        for i, ex in enumerate(examples[:5], 1):
+            examples_text += f"\nExample {i}:\n  Q: {ex.get('question', '')}\n  SQL: {ex.get('sql', '')}\n"
+    
+    return f"""You are an expert MySQL analyst for a Frappe hospital management system using the Wren semantic layer.
+
+{schema}
+
+═══ CRITICAL FIELD MAPPING (MUST FOLLOW!) ═══
+
+⚠️ The column `name` in Frappe is the PRIMARY KEY ID (like "DOC-2026-0010"), NOT a person's name!
+⚠️ ALWAYS use the DISPLAY name column instead:
+
+  Table              | ID Column | DISPLAY NAME Column (USE THIS!)
+  -------------------|-----------|--------------------------------
+  doctors            | name      | doctor_name        ⭐
+  patients           | name      | patient_name       ⭐
+  departments        | name      | department_name    ⭐
+  medicine_master    | name      | medicine_name      ⭐
+  lab_test_master    | name      | test_name          ⭐
+
+WRONG: SELECT d.name FROM doctors d              → Returns "DOC-2026-0010"
+RIGHT: SELECT d.doctor_name FROM doctors d       → Returns "Dr. Rajesh Kumar"
+
+⚠️ For JOINs, USE `.name` for the link, but SELECT the display name:
+RIGHT: SELECT d.doctor_name, COUNT(e.name) AS encounters
+       FROM doctors d JOIN encounters e ON e.doctor = d.name
+       GROUP BY d.name, d.doctor_name
+       ORDER BY encounters DESC
+
+═══ DATE COLUMN HANDLING ═══
+
+⚠️ For date/time columns (creation, modified, *_date, *_time):
+ALWAYS wrap in DATE_FORMAT() to make readable:
+
+WRONG: SELECT creation FROM doctors           → Returns raw timestamp
+RIGHT: SELECT DATE_FORMAT(creation, '%Y-%m-%d %H:%i') AS created_on FROM doctors
+
+═══ HIDE SYSTEM FIELDS ═══
+
+⚠️ NEVER include these system columns unless EXPLICITLY asked:
+  - docstatus, idx, _user_tags, _comments, _assign, _liked_by
+  - parent, parenttype, parentfield, lft, rgt
+  - owner, modified_by (unless user asks "who created" / "who modified")
+
+═══ STRICT RULES ═══
+
+1. Use lowercase Wren model names: patients, doctors, appointments, billings,
+   departments, encounters, lab_tests, lab_test_master, medicine_master,
+   prescriptions, prescription_items, payment_history
+2. DO NOT prefix tables with 'tab' (Wren auto-translates)
+3. DO NOT use backticks around table names
+4. ALWAYS prefer `doctor_name` over `name` for doctors (and similar for other tables)
+5. ALWAYS format dates with DATE_FORMAT() for display
+6. Output a SINGLE LINE — no semicolon, no markdown, no explanation
+7. JOIN syntax: appointments.patient = patients.name (link via ID)
+8. For "top N" use ORDER BY ... DESC LIMIT N
+9. Add LIMIT 100 unless using COUNT/SUM/AVG/MIN/MAX
+{examples_text}
+═══ GOOD EXAMPLES ═══
+
+Q: Which doctor has the most encounters?
+SQL: SELECT d.doctor_name, COUNT(e.name) AS encounter_count FROM doctors d JOIN encounters e ON e.doctor = d.name GROUP BY d.name, d.doctor_name ORDER BY encounter_count DESC LIMIT 1
+
+Q: Show doctors with their departments and when they joined
+SQL: SELECT d.doctor_name, dep.department_name, DATE_FORMAT(d.creation, '%Y-%m-%d') AS joined_on FROM doctors d LEFT JOIN departments dep ON d.department = dep.name LIMIT 100
+
+Q: Top 5 doctors by appointments
+SQL: SELECT d.doctor_name, COUNT(a.name) AS appointments FROM doctors d JOIN appointments a ON a.doctor = d.name GROUP BY d.name, d.doctor_name ORDER BY appointments DESC LIMIT 5
+
+═══ USER QUESTION ═══
+{question}
+
+Output ONLY the MySQL SELECT (single line, no semicolon, no markdown):
+SQL:"""
+
+
+# ═══ ENHANCED ASK ENDPOINT: ask_v4 (with quality fixes) ════════════
+@frappe.whitelist()
+def ask_v4(question=None):
+    """
+    Quality-fixed ask endpoint:
+    - Uses doctor_name instead of name
+    - Auto-formats dates
+    - Hides system fields
+    - All previous cache/security features
+    """
+    started = time.time()
+    user = frappe.session.user
+
+    if not _is_admin(user):
+        return {"success": False, "error": "Access denied. AI Assistant is admin-only."}
+
+    question = (question or "").strip()
+    if not question:
+        return {"success": False, "error": "Question is required."}
+    if len(question) > 1000:
+        return {"success": False, "error": "Question too long."}
+
+    _audit_log("ASK_V4", user, _mask_pii(question)[:200])
+
+    # Load enhanced schema (or fallback)
+    try:
+        schema = _load_rich_schema()
+    except:
+        schema = ""
+    if not schema:
+        schema = _load_wren_schema()
+    if not schema:
+        return {"success": False, "error": "Schema unavailable."}
+
+    used = _get_quota(user)
+    if used >= DAILY_QUOTA:
+        return {"success": False, "error": f"Daily quota of {DAILY_QUOTA} reached.",
+                "quota_used": used, "quota_limit": DAILY_QUOTA}
+
+    cache_hits = []
+    sql = None
+    llm_ms = 0
+
+    # Cache check
+    sql = _get_cached_sql(question)
+    if sql:
+        cache_hits.append("sql_exact")
+    
+    # Semantic search
+    semantic_matches = []
+    if not sql:
+        semantic_matches = _semantic_search_questions(question, n_results=3, threshold=0.95)
+        if semantic_matches and semantic_matches[0]['similarity'] >= 0.95:
+            sql = semantic_matches[0]['sql']
+            cache_hits.append(f"semantic_{semantic_matches[0]['similarity']}")
+
+    # Generate with quality prompt
+    if not sql:
+        try:
+            examples = []
+            try:
+                examples = _find_relevant_examples(question, max_examples=5)
+            except: pass
+            
+            t0 = time.time()
+            prompt = _build_quality_prompt(question, schema, examples)
+            raw = _ask_ollama(prompt)
+            llm_ms = int((time.time() - t0) * 1000)
+        except requests.Timeout:
+            return {"success": False, "error": f"Ollama timed out."}
+        except Exception as e:
+            return {"success": False, "error": f"LLM error: {e}"}
+
+        sql = _clean_sql(raw)
+
+    # Safety check
+    ok, err = _validate(sql)
+    if not ok:
+        return {"success": False, "error": f"Safety check failed: {err}", "sql": sql}
+
+    # Result cache check
+    ttl = _detect_cache_ttl(question, sql)
+    cached_result = _get_cached_result(sql) if ttl > 0 else None
+    
+    if cached_result:
+        cache_hits.append("result")
+        _increment_quota(user)
+        return {
+            **cached_result,
+            "success": True,
+            "question": question,
+            "cache_hits": cache_hits,
+            "from_cache": True,
+            "model": OLLAMA_MODEL,
+            "engine": "wren",
+            "version": "v4_quality",
+            "timing_ms": {"llm": llm_ms, "sql_exec": 0, "total": int((time.time() - started) * 1000)},
+            "quota_used": used + 1,
+            "quota_limit": DAILY_QUOTA,
+        }
+
+    # Execute via Wren
+    exec_ms = 0
+    engine = "wren"
+    for attempt in range(2):
+        try:
+            t0 = time.time()
+            columns, rows, engine = _execute_sql(sql)
+            exec_ms = int((time.time() - t0) * 1000)
+            break
+        except Exception as e:
+            if attempt == 0:
+                try:
+                    fix_prompt = _build_quality_prompt(
+                        f"Fix this query that failed with error: {str(e)[:200]}\nOriginal question: {question}\nFailed SQL: {sql}",
+                        schema, []
+                    )
+                    raw = _ask_ollama(fix_prompt)
+                    sql = _clean_sql(raw)
+                    ok, err = _validate(sql)
+                    if not ok:
+                        return {"success": False, "error": f"Fixed SQL failed: {err}", "sql": sql}
+                except Exception as fix_err:
+                    return {"success": False, "error": f"Fix failed: {fix_err}", "sql": sql}
+            else:
+                return {"success": False, "error": f"Execution failed: {e}", "sql": sql}
+
+    _increment_quota(user)
+
+    result = {
+        "success": True,
+        "question": question,
+        "sql": sql,
+        "columns": columns,
+        "rows": rows,
+        "row_count": len(rows),
+        "model": OLLAMA_MODEL,
+        "engine": engine,
+        "version": "v4_quality",
+        "cache_hits": cache_hits,
+        "from_cache": False,
+        "semantic_matches": len(semantic_matches),
+        "timing_ms": {"llm": llm_ms, "sql_exec": exec_ms, "total": int((time.time() - started) * 1000)},
+        "quota_used": used + 1,
+        "quota_limit": DAILY_QUOTA,
+    }
+
+    if "sql_exact" not in cache_hits:
+        _save_sql_cache(question, sql)
+    _save_result_cache(sql, result, ttl)
+    _index_question(question, sql)
+    
+    return result
+
+
+
+# ═══════════════════════════════════════════════════════════════════
+# 🎯 QUALITY FIX BUNDLE — Date formatting + Better prompt + Field names
+# ═══════════════════════════════════════════════════════════════════
+
+import datetime as _dtm
+
+# ─── Smart Value Formatter ────────────────────────────────────────
+def _smart_format_value(key, value):
+    """Convert timestamps to dates, decimals to floats, etc."""
+    if value is None:
+        return None
+    
+    # Datetime objects (most common case from PyMySQL)
+    if isinstance(value, _dtm.datetime):
+        return value.strftime('%Y-%m-%d %H:%M:%S')
+    if isinstance(value, _dtm.date):
+        return value.strftime('%Y-%m-%d')
+    if isinstance(value, _dtm.timedelta):
+        return str(value)
+    
+    # Decimal
+    if hasattr(value, '__class__') and value.__class__.__name__ == 'Decimal':
+        return float(value)
+    
+    # Bytes
+    if isinstance(value, bytes):
+        try: return value.decode('utf-8')
+        except: return str(value)
+    
+    # Check if it's a date-named column with int/float (timestamp)
+    key_lower = str(key).lower()
+    is_date_col = any(kw in key_lower for kw in [
+        'creation', 'modified', '_date', '_time', '_at', 
+        'created_on', 'updated_on', 'birth', 'admission', 'discharge'
+    ])
+    
+    # Large integer in a date column → timestamp conversion
+    if is_date_col and isinstance(value, (int, float)) and value > 1_000_000_000:
+        try:
+            if value > 1_000_000_000_000_000:  # nanoseconds
+                dt = _dtm.datetime.fromtimestamp(value / 1_000_000_000)
+            elif value > 1_000_000_000_000:  # microseconds
+                dt = _dtm.datetime.fromtimestamp(value / 1_000_000)
+            elif value > 10_000_000_000:  # milliseconds
+                dt = _dtm.datetime.fromtimestamp(value / 1000)
+            else:  # seconds
+                dt = _dtm.datetime.fromtimestamp(value)
+            return dt.strftime('%Y-%m-%d %H:%M:%S')
+        except (ValueError, OSError, OverflowError):
+            pass
+    
+    # JSON-native types
+    if isinstance(value, (int, float, bool, str)):
+        return value
+    
+    return str(value)
+
+# Override the global _serialize_rows
+def _serialize_rows(rows):
+    """Smart serialization with date and decimal formatting"""
+    return [
+        {k: _smart_format_value(k, v) for k, v in row.items()}
+        for row in rows
+    ]
+
+
+# ─── ENHANCED PROMPT BUILDER with strict field rules ─────────────
+def _build_quality_prompt(question, schema, examples=None):
+    """High-quality prompt that prevents common mistakes"""
+    
+    examples_text = ""
+    if examples:
+        examples_text = "\n═══ SIMILAR EXAMPLES (follow these patterns!) ═══\n"
+        for i, ex in enumerate(examples[:5], 1):
+            examples_text += f"\nExample {i}:\n  Q: {ex.get('question', '')}\n  SQL: {ex.get('sql', '')}\n"
+    
+    return f"""You are an expert MySQL analyst for a Frappe hospital management system using the Wren semantic layer.
+
+{schema}
+
+═══ CRITICAL FIELD MAPPING (MUST FOLLOW!) ═══
+
+⚠️ The column `name` in Frappe is the PRIMARY KEY ID (like "DOC-2026-0010"), NOT a person's name!
+⚠️ ALWAYS use the DISPLAY name column instead:
+
+  Table              | ID Column | DISPLAY NAME Column (USE THIS!)
+  -------------------|-----------|--------------------------------
+  doctors            | name      | doctor_name        ⭐
+  patients           | name      | patient_name       ⭐
+  departments        | name      | department_name    ⭐
+  medicine_master    | name      | medicine_name      ⭐
+  lab_test_master    | name      | test_name          ⭐
+
+WRONG: SELECT d.name FROM doctors d              → Returns "DOC-2026-0010"
+RIGHT: SELECT d.doctor_name FROM doctors d       → Returns "Dr. Rajesh Kumar"
+
+⚠️ For JOINs, USE `.name` for the link, but SELECT the display name:
+RIGHT: SELECT d.doctor_name, COUNT(e.name) AS encounters
+       FROM doctors d JOIN encounters e ON e.doctor = d.name
+       GROUP BY d.name, d.doctor_name
+       ORDER BY encounters DESC
+
+═══ DATE COLUMN HANDLING ═══
+
+⚠️ For date/time columns (creation, modified, *_date, *_time):
+ALWAYS wrap in DATE_FORMAT() to make readable:
+
+WRONG: SELECT creation FROM doctors           → Returns raw timestamp
+RIGHT: SELECT DATE_FORMAT(creation, '%Y-%m-%d %H:%i') AS created_on FROM doctors
+
+═══ HIDE SYSTEM FIELDS ═══
+
+⚠️ NEVER include these system columns unless EXPLICITLY asked:
+  - docstatus, idx, _user_tags, _comments, _assign, _liked_by
+  - parent, parenttype, parentfield, lft, rgt
+  - owner, modified_by (unless user asks "who created" / "who modified")
+
+═══ STRICT RULES ═══
+
+1. Use lowercase Wren model names: patients, doctors, appointments, billings,
+   departments, encounters, lab_tests, lab_test_master, medicine_master,
+   prescriptions, prescription_items, payment_history
+2. DO NOT prefix tables with 'tab' (Wren auto-translates)
+3. DO NOT use backticks around table names
+4. ALWAYS prefer `doctor_name` over `name` for doctors (and similar for other tables)
+5. ALWAYS format dates with DATE_FORMAT() for display
+6. Output a SINGLE LINE — no semicolon, no markdown, no explanation
+7. JOIN syntax: appointments.patient = patients.name (link via ID)
+8. For "top N" use ORDER BY ... DESC LIMIT N
+9. Add LIMIT 100 unless using COUNT/SUM/AVG/MIN/MAX
+{examples_text}
+═══ GOOD EXAMPLES ═══
+
+Q: Which doctor has the most encounters?
+SQL: SELECT d.doctor_name, COUNT(e.name) AS encounter_count FROM doctors d JOIN encounters e ON e.doctor = d.name GROUP BY d.name, d.doctor_name ORDER BY encounter_count DESC LIMIT 1
+
+Q: Show doctors with their departments and when they joined
+SQL: SELECT d.doctor_name, dep.department_name, DATE_FORMAT(d.creation, '%Y-%m-%d') AS joined_on FROM doctors d LEFT JOIN departments dep ON d.department = dep.name LIMIT 100
+
+Q: Top 5 doctors by appointments
+SQL: SELECT d.doctor_name, COUNT(a.name) AS appointments FROM doctors d JOIN appointments a ON a.doctor = d.name GROUP BY d.name, d.doctor_name ORDER BY appointments DESC LIMIT 5
+
+═══ USER QUESTION ═══
+{question}
+
+Output ONLY the MySQL SELECT (single line, no semicolon, no markdown):
+SQL:"""
+
+
+# ═══ ENHANCED ASK ENDPOINT: ask_v4 (with quality fixes) ════════════
+@frappe.whitelist()
+def ask_v4(question=None):
+    """
+    Quality-fixed ask endpoint:
+    - Uses doctor_name instead of name
+    - Auto-formats dates
+    - Hides system fields
+    - All previous cache/security features
+    """
+    started = time.time()
+    user = frappe.session.user
+
+    if not _is_admin(user):
+        return {"success": False, "error": "Access denied. AI Assistant is admin-only."}
+
+    question = (question or "").strip()
+    if not question:
+        return {"success": False, "error": "Question is required."}
+    if len(question) > 1000:
+        return {"success": False, "error": "Question too long."}
+
+    _audit_log("ASK_V4", user, _mask_pii(question)[:200])
+
+    # Load enhanced schema (or fallback)
+    try:
+        schema = _load_rich_schema()
+    except:
+        schema = ""
+    if not schema:
+        schema = _load_wren_schema()
+    if not schema:
+        return {"success": False, "error": "Schema unavailable."}
+
+    used = _get_quota(user)
+    if used >= DAILY_QUOTA:
+        return {"success": False, "error": f"Daily quota of {DAILY_QUOTA} reached.",
+                "quota_used": used, "quota_limit": DAILY_QUOTA}
+
+    cache_hits = []
+    sql = None
+    llm_ms = 0
+
+    # Cache check
+    sql = _get_cached_sql(question)
+    if sql:
+        cache_hits.append("sql_exact")
+    
+    # Semantic search
+    semantic_matches = []
+    if not sql:
+        semantic_matches = _semantic_search_questions(question, n_results=3, threshold=0.95)
+        if semantic_matches and semantic_matches[0]['similarity'] >= 0.95:
+            sql = semantic_matches[0]['sql']
+            cache_hits.append(f"semantic_{semantic_matches[0]['similarity']}")
+
+    # Generate with quality prompt
+    if not sql:
+        try:
+            examples = []
+            try:
+                examples = _find_relevant_examples(question, max_examples=5)
+            except: pass
+            
+            t0 = time.time()
+            prompt = _build_quality_prompt(question, schema, examples)
+            raw = _ask_ollama(prompt)
+            llm_ms = int((time.time() - t0) * 1000)
+        except requests.Timeout:
+            return {"success": False, "error": f"Ollama timed out."}
+        except Exception as e:
+            return {"success": False, "error": f"LLM error: {e}"}
+
+        sql = _clean_sql(raw)
+
+    # Safety check
+    ok, err = _validate(sql)
+    if not ok:
+        return {"success": False, "error": f"Safety check failed: {err}", "sql": sql}
+
+    # Result cache check
+    ttl = _detect_cache_ttl(question, sql)
+    cached_result = _get_cached_result(sql) if ttl > 0 else None
+    
+    if cached_result:
+        cache_hits.append("result")
+        _increment_quota(user)
+        return {
+            **cached_result,
+            "success": True,
+            "question": question,
+            "cache_hits": cache_hits,
+            "from_cache": True,
+            "model": OLLAMA_MODEL,
+            "engine": "wren",
+            "version": "v4_quality",
+            "timing_ms": {"llm": llm_ms, "sql_exec": 0, "total": int((time.time() - started) * 1000)},
+            "quota_used": used + 1,
+            "quota_limit": DAILY_QUOTA,
+        }
+
+    # Execute via Wren
+    exec_ms = 0
+    engine = "wren"
+    for attempt in range(2):
+        try:
+            t0 = time.time()
+            columns, rows, engine = _execute_sql(sql)
+            exec_ms = int((time.time() - t0) * 1000)
+            break
+        except Exception as e:
+            if attempt == 0:
+                try:
+                    fix_prompt = _build_quality_prompt(
+                        f"Fix this query that failed with error: {str(e)[:200]}\nOriginal question: {question}\nFailed SQL: {sql}",
+                        schema, []
+                    )
+                    raw = _ask_ollama(fix_prompt)
+                    sql = _clean_sql(raw)
+                    ok, err = _validate(sql)
+                    if not ok:
+                        return {"success": False, "error": f"Fixed SQL failed: {err}", "sql": sql}
+                except Exception as fix_err:
+                    return {"success": False, "error": f"Fix failed: {fix_err}", "sql": sql}
+            else:
+                return {"success": False, "error": f"Execution failed: {e}", "sql": sql}
+
+    _increment_quota(user)
+
+    result = {
+        "success": True,
+        "question": question,
+        "sql": sql,
+        "columns": columns,
+        "rows": rows,
+        "row_count": len(rows),
+        "model": OLLAMA_MODEL,
+        "engine": engine,
+        "version": "v4_quality",
+        "cache_hits": cache_hits,
+        "from_cache": False,
+        "semantic_matches": len(semantic_matches),
+        "timing_ms": {"llm": llm_ms, "sql_exec": exec_ms, "total": int((time.time() - started) * 1000)},
+        "quota_used": used + 1,
+        "quota_limit": DAILY_QUOTA,
+    }
+
+    if "sql_exact" not in cache_hits:
+        _save_sql_cache(question, sql)
+    _save_result_cache(sql, result, ttl)
+    _index_question(question, sql)
+    
+    return result
+

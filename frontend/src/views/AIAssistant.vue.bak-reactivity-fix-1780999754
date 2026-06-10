@@ -1,0 +1,530 @@
+<template>
+  <div class="flex h-full w-full bg-white dark:bg-slate-950 fade-in overflow-hidden">
+
+    <!-- ═══════════════════════════════════════════════════════════
+         LEFT SIDEBAR — chat history
+    ═══════════════════════════════════════════════════════════ -->
+    <ChatSidebar
+      :sessions="sessions"
+      :active-idx="activeSessionIdx"
+      :collapsed="sidebarCollapsed"
+      :model-label="modelLabel"
+      :quota-used="quotaUsed"
+      :quota-limit="quotaLimit"
+      @new="newSession"
+      @switch="switchSession"
+      @delete="deleteSession"
+      @clear-all="clearChatHistory"
+    />
+
+    <!-- ═══════════════════════════════════════════════════════════
+         MAIN PANE
+    ═══════════════════════════════════════════════════════════ -->
+    <div class="flex-1 flex flex-col min-w-0 relative">
+
+      <!-- Top bar (sidebar toggle + title) -->
+      <header class="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex-shrink-0">
+        <div class="flex items-center gap-3">
+          <button
+            @click="sidebarCollapsed = !sidebarCollapsed"
+            class="p-2 -ml-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            :title="sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'"
+          >
+            <PanelLeft class="w-4 h-4" />
+          </button>
+          <div class="flex items-center gap-2.5">
+            <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-violet-500 via-fuchsia-500 to-indigo-600 flex items-center justify-center shadow-sm">
+              <Sparkles class="w-3.5 h-3.5 text-white" />
+            </div>
+            <h1 class="text-sm font-semibold text-slate-900 dark:text-slate-100 tracking-tight">
+              {{ currentSession?.title || 'AI Assistant' }}
+            </h1>
+          </div>
+        </div>
+      </header>
+
+      <!-- ═══════════════════════════════════════════════════════════
+           CONVERSATION AREA (scrollable)
+      ═══════════════════════════════════════════════════════════ -->
+      <div ref="scrollRef" class="flex-1 overflow-y-auto chat-scroll">
+
+        <!-- Empty state: centered welcome -->
+        <EmptyState
+          v-if="currentMessages.length === 0"
+          :user-name="authStore.displayName"
+          @pick="onPickSuggestion"
+        />
+
+        <!-- Messages -->
+        <div v-else class="max-w-3xl mx-auto px-4 py-8 space-y-8">
+          <ChatMessage
+            v-for="(msg, idx) in currentMessages"
+            :key="idx"
+            :message="msg"
+            :user-initial="userInitial"
+            @copy="copy"
+          />
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════════════════════════════
+           BOTTOM: COMPOSER
+      ═══════════════════════════════════════════════════════════ -->
+      <div class="flex-shrink-0 border-t border-slate-100 dark:border-slate-800/60 bg-white dark:bg-slate-950 pt-3">
+        <ChatComposer
+          v-model="input"
+          :sending="sending"
+          :quota-used="quotaUsed"
+          :quota-limit="quotaLimit"
+          :show-clear="currentMessages.length > 0"
+          @send="send"
+          @clear="clearCurrentSession"
+        />
+      </div>
+    </div>
+  </div>
+</template>
+
+
+
+<script setup>
+import { ref, computed, nextTick, onMounted, watch } from 'vue'
+import { useToast } from 'vue-toastification'
+import { useAuthStore } from '@/stores/auth'
+import { aiAPI } from '@/services/api'
+import ChatSidebar from '@/components/ai/ChatSidebar.vue'
+import ChatMessage from '@/components/ai/ChatMessage.vue'
+import ChatComposer from '@/components/ai/ChatComposer.vue'
+import EmptyState from '@/components/ai/EmptyState.vue'
+import { PanelLeft } from 'lucide-vue-next' 
+
+// Conversation session - persists across page loads in this browser tab
+const SESSION_ID = (() => {
+  let sid = sessionStorage.getItem('ai_chat_session_id')
+  if (!sid) {
+    sid = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    sessionStorage.setItem('ai_chat_session_id', sid)
+  }
+  return sid
+})()
+
+import {
+  Sparkles, Send, Loader2, XCircle, CheckCircle2,
+  FileCode, Copy, Clock, Trash2, Lightbulb,
+  BarChart3, PieChart as PieIcon, LineChart as LineIcon,
+  Table as TableIcon, X, MessageSquare, Plus,
+} from 'lucide-vue-next'
+import { Bar, Pie, Line } from 'vue-chartjs'
+import {
+  Chart as ChartJS,
+  CategoryScale, LinearScale,
+  BarElement, LineElement, PointElement, ArcElement,
+  Title, Tooltip, Legend, Filler,
+} from 'chart.js'
+
+ChartJS.register(
+  CategoryScale, LinearScale,
+  BarElement, LineElement, PointElement, ArcElement,
+  Title, Tooltip, Legend, Filler,
+)
+
+const toast = useToast()
+const authStore = useAuthStore()
+
+// ── Session storage ─────────────────────────────────────────────
+const STORAGE_KEY = 'hms-ai-sessions'
+const MAX_SESSIONS = 10
+const MAX_MESSAGES_PER_SESSION = 50
+
+function makeSession(title = 'New Chat') {
+  return { id: Date.now(), title, messages: [], createdAt: new Date().toISOString() }
+}
+
+function loadSessions() {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY)
+    if (!raw) return [makeSession()]
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed) || parsed.length === 0) return [makeSession()]
+    parsed.forEach(s => {
+      s.messages.forEach(m => {
+        if (!m.chartTypes) m.chartTypes = {}
+        m.hiddenSet = new Set()
+      })
+    })
+    return parsed
+  } catch {
+    return [makeSession()]
+  }
+}
+
+function saveSessions() {
+  try {
+    const toSave = sessions.value.map(s => ({
+      ...s,
+      messages: s.messages.map(m => {
+        const { hiddenSet, ...rest } = m
+        return rest
+      }),
+    }))
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(toSave))
+  } catch { /* quota exceeded — ignore */ }
+}
+
+// ── State ───────────────────────────────────────────────────────
+const sessions = ref(loadSessions())
+const activeSessionIdx = ref(0)
+const input = ref('')
+const sending = ref(false)
+const scrollRef = ref(null)
+const inputRef = ref(null)
+const quotaUsed = ref(null)
+const quotaLimit = ref(200)
+const modelLabel = ref('gemma4:31b-cloud')
+const MAX_CHARTS = 4
+
+const examples = [
+  'How many patients are there in total?',
+  'List the top 5 doctors by number of appointments.',
+  'Show appointment counts grouped by status.',
+  'Which department has the most doctors?',
+  'Group billing revenue by payment status.',
+  'List all unpaid bills.',
+]
+
+const chartTypes = [
+  { id: 'bar',  label: 'Bar',  icon: BarChart3 },
+  { id: 'pie',  label: 'Pie',  icon: PieIcon },
+  { id: 'line', label: 'Line', icon: LineIcon },
+]
+
+// ── Computed ────────────────────────────────────────────────────
+const currentSession  = computed(() => sessions.value[activeSessionIdx.value])
+const currentMessages = computed(() => currentSession.value?.messages ?? [])
+
+const userInitial = computed(() => {
+  const name = authStore.user?.full_name || authStore.user?.first_name || authStore.userName || 'U'
+  return String(name).trim().charAt(0).toUpperCase() || 'U'
+})
+
+const quotaExhausted = computed(() =>
+  quotaUsed.value != null && quotaUsed.value >= quotaLimit.value
+)
+
+const canSend = computed(() =>
+  !sending.value && input.value.trim().length > 0 && !quotaExhausted.value
+)
+
+// ── Session actions ─────────────────────────────────────────────
+function newSession() {
+  if (sessions.value.length >= MAX_SESSIONS) {
+    toast.info('Maximum ' + MAX_SESSIONS + ' sessions. Delete one first.')
+    return
+  }
+  sessions.value.push(makeSession())
+  activeSessionIdx.value = sessions.value.length - 1
+  saveSessions()
+}
+
+function switchSession(idx) {
+  activeSessionIdx.value = idx
+  nextTick(scrollToBottom)
+}
+
+function deleteSession(idx) {
+  if (sessions.value.length === 1) {
+    sessions.value[0].messages = []
+    sessions.value[0].title = 'New Chat'
+    saveSessions()
+    return
+  }
+  sessions.value.splice(idx, 1)
+  if (activeSessionIdx.value >= sessions.value.length) {
+    activeSessionIdx.value = sessions.value.length - 1
+  }
+  saveSessions()
+}
+
+function clearCurrentSession() {
+  currentSession.value.messages = []
+  currentSession.value.title = 'New Chat'
+  saveSessions()
+}
+
+function autoTitle(question) {
+  if (currentSession.value.title !== 'New Chat') return
+  currentSession.value.title = question.length > 32
+    ? question.slice(0, 30) + '...'
+    : question
+}
+
+// ── Chart helpers ───────────────────────────────────────────────
+const isSingleScalar = (msg) =>
+  msg.success && msg.row_count === 1 && msg.columns.length === 1
+
+const getSingleScalar = (msg) => msg.rows[0][msg.columns[0]]
+
+const formatScalar = (val) => {
+  if (val == null) return '-'
+  if (typeof val === 'number') {
+    return Number.isInteger(val)
+      ? val.toLocaleString('en-IN')
+      : val.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  }
+  return String(val)
+}
+
+const formatCell = (val) => {
+  if (val == null) return '-'
+  if (typeof val === 'number') return val.toLocaleString('en-IN')
+  return String(val)
+}
+
+const isNumericColumn = (msg, col) => {
+  if (!msg.rows.length) return false
+  return msg.rows.every(r => {
+    const v = r[col]
+    return v == null || typeof v === 'number' || (!isNaN(Number(v)) && v !== '')
+  })
+}
+
+const getLabelCol = (msg) => {
+  for (const c of msg.columns) {
+    if (!isNumericColumn(msg, c)) return c
+  }
+  return msg.columns[0]
+}
+
+const chartableColumns = (msg) => {
+  if (!msg.success || msg.row_count < 2 || msg.columns.length < 2) return []
+  const labelCol = getLabelCol(msg)
+  const numericCols = msg.columns.filter(c => c !== labelCol && isNumericColumn(msg, c))
+  if (!numericCols.length) return []
+  const visible = numericCols.filter(c => !msg.hiddenSet?.has(c))
+  return visible.slice(0, MAX_CHARTS)
+}
+
+const hiddenChartCols = (msg) => {
+  if (!msg.success || msg.row_count < 2 || msg.columns.length < 2) return []
+  const labelCol = getLabelCol(msg)
+  return msg.columns.filter(
+    c => c !== labelCol && isNumericColumn(msg, c) && msg.hiddenSet?.has(c)
+  )
+}
+
+const getChartType = (msg, col) => msg.chartTypes?.[col] || 'bar'
+const setChartType = (msg, col, type) => {
+  if (!msg.chartTypes) msg.chartTypes = {}
+  msg.chartTypes[col] = type
+}
+const hideChart = (msg, col) => {
+  if (!msg.hiddenSet) msg.hiddenSet = new Set()
+  msg.hiddenSet.add(col)
+}
+const showChart = (msg, col) => { msg.hiddenSet?.delete(col) }
+
+const PALETTE = [
+  '#8b5cf6','#3b82f6','#10b981','#f59e0b',
+  '#ef4444','#06b6d4','#ec4899','#84cc16',
+  '#6366f1','#f97316','#14b8a6','#a855f7',
+]
+
+const buildChartData = (msg, numericCol) => {
+  const labelCol = getLabelCol(msg)
+  const labels = msg.rows.map(r => String(r[labelCol] ?? '-'))
+  const values = msg.rows.map(r => Number(r[numericCol]) || 0)
+  const chartType = getChartType(msg, numericCol)
+  const isPie = chartType === 'pie'
+  const isLine = chartType === 'line'
+  return {
+    labels,
+    datasets: [{
+      label: numericCol,
+      data: values,
+      backgroundColor: isPie
+        ? labels.map((_, i) => PALETTE[i % PALETTE.length])
+        : isLine ? 'rgba(139,92,246,0.15)' : labels.map((_, i) => PALETTE[i % PALETTE.length]),
+      borderColor: isLine ? '#8b5cf6' : (isPie ? '#ffffff' : 'rgba(0,0,0,0)'),
+      borderWidth: isPie ? 2 : isLine ? 2 : 0,
+      borderRadius: chartType === 'bar' ? 6 : 0,
+      fill: isLine,
+      tension: isLine ? 0.35 : 0,
+      pointRadius: isLine ? 4 : 0,
+      pointBackgroundColor: '#8b5cf6',
+    }],
+  }
+}
+
+const buildChartOptions = (msg, numericCol) => {
+  const isPie = getChartType(msg, numericCol) === 'pie'
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { display: isPie, position: 'bottom', labels: { font: { size: 11 }, padding: 12 } },
+      tooltip: {
+        backgroundColor: 'rgba(15,23,42,0.95)',
+        padding: 10, cornerRadius: 8,
+        titleFont: { size: 12, weight: '700' }, bodyFont: { size: 12 },
+      },
+    },
+    scales: isPie ? {} : {
+      x: {
+        grid: { display: false },
+        ticks: {
+          font: { size: 11 },
+          callback(value) {
+            const lbl = this.getLabelForValue(value)
+            return lbl.length > 18 ? lbl.slice(0, 17) + '...' : lbl
+          },
+        },
+      },
+      y: {
+        beginAtZero: true,
+        grid: { color: 'rgba(148,163,184,0.15)' },
+        ticks: { font: { size: 11 } },
+      },
+    },
+  }
+}
+
+const chartComponent = (type) => {
+  if (type === 'pie') return Pie
+  if (type === 'line') return Line
+  return Bar
+}
+
+// ── Misc ────────────────────────────────────────────────────────
+const scrollToBottom = () => {
+  nextTick(() => {
+    if (scrollRef.value) scrollRef.value.scrollTop = scrollRef.value.scrollHeight
+  })
+}
+
+const useExample = (text) => {
+  input.value = text
+  inputRef.value?.focus()
+}
+
+const copy = async (text, label = 'Text') => {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success(label + ' copied')
+  } catch {
+    toast.error('Copy failed')
+  }
+}
+
+// ── Send ────────────────────────────────────────────────────────
+function onPickSuggestion(text) {
+  input.value = text
+  nextTick(() => {
+    if (canSend.value) send()
+  })
+}
+
+const send = async () => {
+  if (!canSend.value) return
+  const question = input.value.trim()
+  input.value = ''
+  sending.value = true
+  autoTitle(question)
+
+  if (currentSession.value.messages.length >= MAX_MESSAGES_PER_SESSION) {
+    currentSession.value.messages.splice(0, 2)
+  }
+
+  const msg = {
+    question,
+    loading: true,
+    success: false,
+    sql: '',
+    columns: [],
+    rows: [],
+    row_count: 0,
+    model: '',
+    timing_ms: { llm: 0, sql_exec: 0, total: 0 },
+    error: '',
+    chartTypes: {},
+    hiddenSet: new Set(),
+  }
+  currentSession.value.messages.push(msg)
+  scrollToBottom()
+
+  try {
+    const res = await aiAPI.ask(question, SESSION_ID)
+    msg.loading = false
+    if (res?.success) {
+      msg.success   = true
+      msg.sql       = res.sql || ''
+      msg.columns   = res.columns || []
+      msg.rows      = res.rows || []
+      msg.row_count = res.row_count || 0
+      msg.model     = res.model || ''
+      msg.timing_ms = res.timing_ms || { llm: 0, sql_exec: 0, total: 0 }
+      if (res.quota_used  != null) quotaUsed.value  = res.quota_used
+      if (res.quota_limit != null) quotaLimit.value = res.quota_limit
+      if (res.model) modelLabel.value = res.model
+    } else {
+      msg.success = false
+      msg.error   = res?.error || 'Unknown error'
+      msg.sql     = res?.sql || ''
+      if (res?.quota_used  != null) quotaUsed.value  = res.quota_used
+      if (res?.quota_limit != null) quotaLimit.value = res.quota_limit
+    }
+  } catch (e) {
+    msg.loading = false
+    msg.success = false
+    msg.error   = e?.message || 'Network error'
+  } finally {
+    sending.value = false
+    saveSessions()
+    scrollToBottom()
+  }
+}
+
+watch(sessions, saveSessions, { deep: true })
+
+onMounted(async () => {
+  try {
+    const res = await aiAPI.health()
+    if (res?.model) modelLabel.value = res.model
+  } catch { /* best-effort */ }
+  scrollToBottom()
+})
+
+async function clearChatHistory() {
+  try {
+    await aiAPI.clearChat(SESSION_ID)
+    // Generate new session for fresh start
+    const newSid = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    sessionStorage.setItem('ai_chat_session_id', newSid)
+    location.reload()  // Reload to get fresh session
+  } catch (err) {
+    console.error('Failed to clear chat:', err)
+  }
+}
+
+</script>
+
+<style scoped>
+.chat-scroll::-webkit-scrollbar { width: 8px; }
+.chat-scroll::-webkit-scrollbar-track { background: transparent; }
+.chat-scroll::-webkit-scrollbar-thumb {
+  background: rgb(203 213 225 / 0.4);
+  border-radius: 4px;
+}
+.dark .chat-scroll::-webkit-scrollbar-thumb {
+  background: rgb(71 85 105 / 0.4);
+}
+.chat-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgb(148 163 184 / 0.7);
+}
+.fade-in {
+  animation: fadeIn 220ms ease-out;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+</style>

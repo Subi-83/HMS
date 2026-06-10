@@ -1,0 +1,3 @@
+datasource: duckdb
+url: /home/rohit/frappe-bench/apps/hospital_management/.wren/jaffle_shop_duckdb
+format: duckdb

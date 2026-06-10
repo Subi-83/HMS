@@ -1,0 +1,373 @@
+<template>
+  <div class="flex flex-col h-full max-w-4xl mx-auto fade-in">
+
+    <!-- ─────────── Header ─────────── -->
+    <div class="flex items-center justify-between mb-4 flex-shrink-0">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-indigo-600 flex items-center justify-center shadow-md">
+          <Sparkles class="w-5 h-5 text-white" />
+        </div>
+        <div>
+          <h2 class="text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">AI Assistant</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Ask anything about your hospital data</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-[11px]">
+        <span class="px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono">
+          {{ modelLabel }}
+        </span>
+        <span v-if="quotaUsed != null"
+          :class="['px-2 py-1 rounded-full font-bold',
+            quotaUsed >= quotaLimit
+              ? 'bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300'
+              : 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300']">
+          {{ quotaUsed }} / {{ quotaLimit }}
+        </span>
+      </div>
+    </div>
+
+    <!-- ─────────── Conversation area ─────────── -->
+    <div ref="scrollRef"
+      class="flex-1 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 mb-3 space-y-6 min-h-0">
+
+      <!-- Empty state with example prompts -->
+      <div v-if="messages.length === 0" class="h-full flex flex-col items-center justify-center text-center px-6">
+        <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-indigo-600 flex items-center justify-center shadow-lg mb-4">
+          <Sparkles class="w-8 h-8 text-white" />
+        </div>
+        <h3 class="text-base font-bold text-slate-900 dark:text-slate-100">Ask me anything</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md">
+          I'll translate your question into a safe, read-only SQL query, run it against the database, and show you the result.
+        </p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2 mt-6 w-full max-w-xl">
+          <button v-for="ex in examples" :key="ex" @click="useExample(ex)"
+            class="text-left p-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-violet-400 dark:hover:border-violet-600 hover:bg-violet-50/40 dark:hover:bg-violet-950/20 transition-colors text-xs text-slate-700 dark:text-slate-200 group">
+            <span class="text-[10px] uppercase tracking-wider text-violet-600 dark:text-violet-400 font-bold flex items-center gap-1 mb-1">
+              <Lightbulb class="w-3 h-3" /> Example
+            </span>
+            <span class="group-hover:text-slate-900 dark:group-hover:text-slate-100">{{ ex }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Message stream -->
+      <div v-for="(msg, idx) in messages" :key="idx" class="space-y-3">
+
+        <!-- User question bubble -->
+        <div class="flex items-start gap-3">
+          <div class="w-8 h-8 rounded-md bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0 shadow-sm">
+            {{ userInitial }}
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">You</p>
+            <p class="text-sm text-slate-900 dark:text-slate-100">{{ msg.question }}</p>
+          </div>
+        </div>
+
+        <!-- AI response: loading skeleton -->
+        <div v-if="msg.loading" class="ml-11 space-y-2">
+          <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <Loader2 class="w-3.5 h-3.5 animate-spin" />
+            Generating SQL and running the query…
+          </div>
+          <div class="space-y-1.5">
+            <div class="h-2 bg-slate-100 dark:bg-slate-800 rounded animate-pulse w-3/5"></div>
+            <div class="h-2 bg-slate-100 dark:bg-slate-800 rounded animate-pulse w-4/5"></div>
+            <div class="h-2 bg-slate-100 dark:bg-slate-800 rounded animate-pulse w-2/5"></div>
+          </div>
+        </div>
+
+        <!-- AI response: error -->
+        <div v-else-if="!msg.success" class="ml-11">
+          <div class="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 rounded-lg flex items-start gap-2">
+            <XCircle class="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-semibold text-red-700 dark:text-red-300">Something went wrong</p>
+              <p class="text-xs text-red-600 dark:text-red-400 mt-1">{{ msg.error }}</p>
+              <pre v-if="msg.sql" class="mt-2 p-2 text-[11px] bg-red-100/60 dark:bg-red-950/30 rounded font-mono overflow-x-auto text-red-900 dark:text-red-200">{{ msg.sql }}</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI response: success -->
+        <div v-else class="ml-11 space-y-3">
+
+          <!-- SQL block -->
+          <div class="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+            <div class="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+              <span class="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider inline-flex items-center gap-1.5">
+                <FileCode class="w-3.5 h-3.5" /> Generated SQL
+              </span>
+              <button @click="copy(msg.sql, 'SQL')"
+                class="text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1">
+                <Copy class="w-3 h-3" /> Copy
+              </button>
+            </div>
+            <pre class="p-3 text-[12px] font-mono text-slate-800 dark:text-slate-200 bg-slate-50/50 dark:bg-slate-900 overflow-x-auto whitespace-pre-wrap">{{ msg.sql }}</pre>
+          </div>
+
+          <!-- Result block -->
+          <div class="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+            <div class="px-3 py-2 bg-emerald-50/60 dark:bg-emerald-950/30 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+              <span class="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider inline-flex items-center gap-1.5">
+                <CheckCircle2 class="w-3.5 h-3.5" /> Answer
+              </span>
+              <span class="text-[10px] text-emerald-700 dark:text-emerald-300 font-semibold">
+                {{ msg.row_count }} row{{ msg.row_count === 1 ? '' : 's' }}
+              </span>
+            </div>
+
+            <!-- Smart result rendering -->
+            <div class="p-4 bg-white dark:bg-slate-900">
+              <!-- (a) No rows -->
+              <p v-if="msg.row_count === 0" class="text-sm text-slate-500 dark:text-slate-400 italic">
+                No matching rows.
+              </p>
+
+              <!-- (b) Single cell → big number -->
+              <div v-else-if="isSingleScalar(msg)" class="text-center py-2">
+                <p class="text-4xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                  {{ formatScalar(getSingleScalar(msg)) }}
+                </p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-bold mt-1">
+                  {{ msg.columns[0] }}
+                </p>
+              </div>
+
+              <!-- (c) Single row → key-value list -->
+              <div v-else-if="msg.row_count === 1" class="space-y-2">
+                <div v-for="col in msg.columns" :key="col"
+                  class="flex items-baseline justify-between gap-3 py-1 border-b border-slate-100 dark:border-slate-800 last:border-0">
+                  <span class="text-[11px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-bold flex-shrink-0">{{ col }}</span>
+                  <span class="text-sm text-slate-900 dark:text-slate-100 text-right break-all">{{ formatCell(msg.rows[0][col]) }}</span>
+                </div>
+              </div>
+
+              <!-- (d) Multiple rows → table -->
+              <div v-else class="overflow-x-auto -mx-4">
+                <table class="w-full text-sm">
+                  <thead>
+                    <tr class="bg-slate-50 dark:bg-slate-800/60 border-y border-slate-200 dark:border-slate-700">
+                      <th v-for="col in msg.columns" :key="col"
+                        class="text-left px-4 py-2 text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider whitespace-nowrap">
+                        {{ col }}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tr v-for="(row, ri) in msg.rows" :key="ri" class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td v-for="col in msg.columns" :key="col"
+                        class="px-4 py-2 text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                        {{ formatCell(row[col]) }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Footer: timing -->
+            <div class="px-3 py-1.5 bg-slate-50/60 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+              <span class="inline-flex items-center gap-1">
+                <Clock class="w-3 h-3" />
+                LLM {{ msg.timing_ms.llm }}ms · SQL {{ msg.timing_ms.sql_exec }}ms · Total {{ msg.timing_ms.total }}ms
+              </span>
+              <span class="font-mono">{{ msg.model }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────── Input area ─────────── -->
+    <div class="flex-shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
+      <form @submit.prevent="send" class="flex items-end gap-2">
+        <textarea v-model="input" ref="inputRef"
+          @keydown.enter.exact.prevent="send"
+          @keydown.enter.shift.exact="input += '\n'"
+          :disabled="sending || quotaExhausted"
+          rows="1"
+          placeholder="Ask anything about your hospital data… (Enter to send, Shift+Enter for newline)"
+          class="flex-1 px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent resize-none max-h-32 disabled:opacity-50"></textarea>
+        <button type="submit" :disabled="!canSend"
+          class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-gradient-to-br from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0 shadow-sm">
+          <Send class="w-4 h-4" />
+          Send
+        </button>
+      </form>
+
+      <div v-if="messages.length > 0" class="flex items-center justify-between mt-2 px-1">
+        <p class="text-[10px] text-slate-500 dark:text-slate-400">
+          AI responses are generated. Verify SQL before trusting numbers in critical decisions.
+        </p>
+        <button @click="clearChat"
+          class="text-[10px] text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 font-bold inline-flex items-center gap-1">
+          <Trash2 class="w-3 h-3" />
+          Clear
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, nextTick, onMounted } from 'vue'
+import { useToast } from 'vue-toastification'
+import { useAuthStore } from '@/stores/auth'
+import { aiAPI } from '@/services/api'
+import {
+  Sparkles, Send, Loader2, XCircle, CheckCircle2,
+  FileCode, Copy, Clock, Trash2, Lightbulb,
+} from 'lucide-vue-next'
+
+const toast = useToast()
+const authStore = useAuthStore()
+
+// ── State ──
+const messages = ref([])     // [{ question, loading, success, sql, columns, rows, row_count, model, timing_ms, error }]
+const input = ref('')
+const sending = ref(false)
+const scrollRef = ref(null)
+const inputRef = ref(null)
+
+const quotaUsed = ref(null)
+const quotaLimit = ref(200)
+const modelLabel = ref('gemma4:31b-cloud')
+
+const examples = [
+  'How many patients are there in total?',
+  "List the top 5 doctors by number of appointments.",
+  'How many appointments are scheduled today?',
+  'Show the total revenue grouped by department.',
+  'Which medicines are out of stock?',
+  'How many bills are still unpaid?',
+]
+
+const userInitial = computed(() => {
+  const name = authStore.user?.full_name || authStore.user?.first_name || authStore.userName || 'U'
+  return String(name).trim().charAt(0).toUpperCase() || 'U'
+})
+
+const quotaExhausted = computed(() =>
+  quotaUsed.value != null && quotaUsed.value >= quotaLimit.value
+)
+
+const canSend = computed(() =>
+  !sending.value && input.value.trim().length > 0 && !quotaExhausted.value
+)
+
+// ── Helpers ──
+const isSingleScalar = (msg) =>
+  msg.row_count === 1 && msg.columns.length === 1
+
+const getSingleScalar = (msg) =>
+  msg.rows[0][msg.columns[0]]
+
+const formatScalar = (val) => {
+  if (val == null) return '—'
+  if (typeof val === 'number') {
+    if (Number.isInteger(val)) return val.toLocaleString('en-IN')
+    return val.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  }
+  return String(val)
+}
+
+const formatCell = (val) => {
+  if (val == null) return '—'
+  if (typeof val === 'number') return val.toLocaleString('en-IN')
+  return String(val)
+}
+
+const scrollToBottom = () => {
+  nextTick(() => {
+    if (scrollRef.value) {
+      scrollRef.value.scrollTop = scrollRef.value.scrollHeight
+    }
+  })
+}
+
+const useExample = (text) => {
+  input.value = text
+  inputRef.value?.focus()
+}
+
+const copy = async (text, label = 'Text') => {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success(`${label} copied`)
+  } catch {
+    toast.error('Copy failed — please copy manually')
+  }
+}
+
+const clearChat = () => {
+  messages.value = []
+}
+
+// ── Send a question ──
+const send = async () => {
+  if (!canSend.value) return
+
+  const question = input.value.trim()
+  input.value = ''
+  sending.value = true
+
+  // Insert a placeholder message that we'll update once response arrives
+  const msg = {
+    question,
+    loading: true,
+    success: false,
+    sql: '',
+    columns: [],
+    rows: [],
+    row_count: 0,
+    model: '',
+    timing_ms: { llm: 0, sql_exec: 0, total: 0 },
+    error: '',
+  }
+  messages.value.push(msg)
+  scrollToBottom()
+
+  try {
+    const res = await aiAPI.ask(question)
+    msg.loading = false
+    if (res?.success) {
+      msg.success = true
+      msg.sql = res.sql || ''
+      msg.columns = res.columns || []
+      msg.rows = res.rows || []
+      msg.row_count = res.row_count || 0
+      msg.model = res.model || ''
+      msg.timing_ms = res.timing_ms || { llm: 0, sql_exec: 0, total: 0 }
+      if (res.quota_used != null) quotaUsed.value = res.quota_used
+      if (res.quota_limit != null) quotaLimit.value = res.quota_limit
+      if (res.model) modelLabel.value = res.model
+    } else {
+      msg.success = false
+      msg.error = res?.error || 'Unknown error'
+      msg.sql = res?.sql || ''
+      if (res?.quota_used != null) quotaUsed.value = res.quota_used
+      if (res?.quota_limit != null) quotaLimit.value = res.quota_limit
+    }
+  } catch (e) {
+    msg.loading = false
+    msg.success = false
+    msg.error = e?.message || 'Network error'
+  } finally {
+    sending.value = false
+    scrollToBottom()
+  }
+}
+
+// ── Initial health probe (optional, just to show model + quota) ──
+onMounted(async () => {
+  try {
+    const res = await aiAPI.health()
+    if (res?.success) {
+      if (res.configured_model) modelLabel.value = res.configured_model
+    }
+  } catch {
+    /* ignore — health endpoint is best-effort */
+  }
+})
+</script>
